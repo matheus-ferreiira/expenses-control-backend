@@ -40,7 +40,7 @@ class TaskController extends Controller
     {
         $this->authorize('view', $task);
 
-        return $this->success(new TaskResource($task->load(['labels', 'subtasks'])));
+        return $this->success(new TaskResource($task->load(['labels', 'subtasks', 'tags', 'taskList'])));
     }
 
     public function update(UpdateTaskRequest $request, Task $task): JsonResponse
@@ -65,6 +65,14 @@ class TaskController extends Controller
         $task = $this->taskService->complete($task);
 
         return $this->success(new TaskResource($task), 'Task completed');
+    }
+
+    public function reopen(Request $request, Task $task): JsonResponse
+    {
+        $this->authorize('update', $task);
+        $task = $this->taskService->reopen($task);
+
+        return $this->success(new TaskResource($task), 'Task reopened');
     }
 
     public function archive(Request $request, Task $task): JsonResponse

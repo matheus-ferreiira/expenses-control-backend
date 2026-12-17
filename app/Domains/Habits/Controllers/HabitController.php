@@ -42,14 +42,14 @@ class HabitController extends Controller
             HabitDTO::fromArray($request->validated())
         );
 
-        return $this->created(new HabitResource($habit), 'Habit created');
+        return $this->created(new HabitResource($this->habitService->forDisplay($habit)), 'Habit created');
     }
 
     public function show(Request $request, Habit $habit): JsonResponse
     {
         $this->authorize('view', $habit);
 
-        return $this->success(new HabitResource($habit->load('logs')));
+        return $this->success(new HabitResource($this->habitService->forDisplay($habit)));
     }
 
     public function update(UpdateHabitRequest $request, Habit $habit): JsonResponse
@@ -57,7 +57,7 @@ class HabitController extends Controller
         $this->authorize('update', $habit);
         $habit = $this->habitService->update($habit, HabitDTO::fromArray($request->validated()));
 
-        return $this->success(new HabitResource($habit), 'Habit updated');
+        return $this->success(new HabitResource($this->habitService->forDisplay($habit)), 'Habit updated');
     }
 
     public function destroy(Request $request, Habit $habit): JsonResponse
@@ -73,7 +73,7 @@ class HabitController extends Controller
         $this->authorize('update', $habit);
         $habit = $this->habitService->archive($habit, true);
 
-        return $this->success(new HabitResource($habit), 'Habit archived');
+        return $this->success(new HabitResource($this->habitService->forDisplay($habit)), 'Habit archived');
     }
 
     public function unarchive(Request $request, Habit $habit): JsonResponse
@@ -81,7 +81,7 @@ class HabitController extends Controller
         $this->authorize('update', $habit);
         $habit = $this->habitService->archive($habit, false);
 
-        return $this->success(new HabitResource($habit), 'Habit unarchived');
+        return $this->success(new HabitResource($this->habitService->forDisplay($habit)), 'Habit unarchived');
     }
 
     public function log(LogHabitRequest $request, Habit $habit): JsonResponse
@@ -89,7 +89,7 @@ class HabitController extends Controller
         $this->authorize('update', $habit);
         $this->habitService->log($habit, HabitLogDTO::fromArray($request->validated()));
 
-        return $this->success(new HabitResource($habit->fresh()->load('logs')), 'Habit logged');
+        return $this->success(new HabitResource($this->habitService->forDisplay($habit->fresh())), 'Habit logged');
     }
 
     public function unlog(UnlogHabitRequest $request, Habit $habit): JsonResponse
@@ -97,7 +97,7 @@ class HabitController extends Controller
         $this->authorize('update', $habit);
         $this->habitService->unlog($habit, $request->validated()['date']);
 
-        return $this->success(message: 'Log removed');
+        return $this->success(new HabitResource($this->habitService->forDisplay($habit->fresh())), 'Log removed');
     }
 
     public function stats(Request $request, Habit $habit): JsonResponse
@@ -113,7 +113,7 @@ class HabitController extends Controller
     public function heatmap(Request $request, Habit $habit): JsonResponse
     {
         $this->authorize('view', $habit);
-        $days = min((int) $request->query('days', 365), 730);
+        $days = min(max((int) $request->query('days', 365), 1), 730);
 
         return $this->success($this->habitService->getHeatmap($habit, $days));
     }

@@ -2,10 +2,12 @@
 
 namespace App\Domains\Tasks\Actions;
 
+use App\Domains\Finance\Services\UserClock;
 use App\Domains\Tasks\Enums\RecurrenceType;
 use App\Domains\Tasks\Enums\TaskStatus;
 use App\Domains\Tasks\Models\Task;
 use App\Domains\Tasks\Services\RecurrenceService;
+use Carbon\Carbon;
 
 final class GenerateNextOccurrenceAction
 {
@@ -22,14 +24,16 @@ final class GenerateNextOccurrenceAction
             return null;
         }
 
+        // "Hoje" do usuário (Brasília), não do servidor em UTC: entre 21h e meia-noite o UTC já é amanhã.
+        $today = Carbon::parse(UserClock::today($task->user_id));
         $config = $task->recurrence_config ?? [];
-        $from = $task->due_date ?? now();
+        $from = $task->due_date ?? $today->copy();
         $nextDate = $this->recurrenceService->calculateNextDate($task->recurrence_type, $config, $from);
 
         // Concluir uma ocorrência atrasada não pode gerar outra já atrasada:
         // avança no padrão até alcançar hoje ou o futuro.
         $steps = 0;
-        while ($nextDate->lt(today()) && $steps < self::MAX_CATCH_UP_STEPS) {
+        while ($nextDate->lt($today) && $steps < self::MAX_CATCH_UP_STEPS) {
             $nextDate = $this->recurrenceService->calculateNextDate($task->recurrence_type, $config, $nextDate);
             $steps++;
         }

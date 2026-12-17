@@ -17,6 +17,14 @@ class RecurrenceIntegrityTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // "Hoje" é o dia do usuário (Brasília). Meio-dia em UTC é o mesmo dia nos dois fusos, então
+        // now()/today() dos asserts batem com o relógio do usuário a qualquer hora que a suíte rodar.
+        $this->travelTo('2026-11-19 15:00:00');
+    }
+
     private function dailyTask(User $user, array $overrides = []): Task
     {
         return Task::factory()->create([

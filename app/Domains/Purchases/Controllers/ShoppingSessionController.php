@@ -2,18 +2,20 @@
 
 namespace App\Domains\Purchases\Controllers;
 
-use App\Domains\Finance\Models\Transaction;
 use App\Domains\Purchases\Models\ShoppingSession;
 use App\Domains\Purchases\Requests\FinishShoppingSessionRequest;
 use App\Domains\Purchases\Requests\StoreShoppingSessionRequest;
 use App\Domains\Purchases\Requests\UpdateShoppingSessionRequest;
 use App\Domains\Purchases\Resources\ShoppingSessionResource;
+use App\Domains\Purchases\Services\ShoppingSessionService;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class ShoppingSessionController extends Controller
 {
+    public function __construct(private readonly ShoppingSessionService $sessions) {}
+
     public function index(Request $request): JsonResponse
     {
         $sessions = ShoppingSession::forUser($request->user()->id)
@@ -55,33 +57,9 @@ class ShoppingSessionController extends Controller
     public function finish(FinishShoppingSessionRequest $request, ShoppingSession $session): JsonResponse
     {
         $this->authorize('finish', $session);
+        $session = $this->sessions->finish($request->user(), $session, $request->validated());
 
-        if ($session->status !== 'active') {
-            return $this->error('Sessão já foi finalizada', 422);
-        }
-
-        $session->update([
-            'status' => 'finished',
-            'total' => $request->total,
-            'finished_at' => now(),
-        ]);
-
-        if ($request->filled('bank_account_id') || $request->filled('credit_card_id')) {
-            $transaction = Transaction::create([
-                'user_id' => $request->user()->id,
-                'account_id' => $request->bank_account_id,
-                'card_id' => $request->credit_card_id,
-                'category_id' => $request->category_id,
-                'type' => 'expense',
-                'amount' => $request->total,
-                'description' => $session->title,
-                'transaction_date' => now()->toDateString(),
-            ]);
-
-            $session->update(['transaction_id' => $transaction->id]);
-        }
-
-        return $this->success(new ShoppingSessionResource($session->load('items')), 'Compra finalizada');
+        return $this->success(new ShoppingSessionResource($session), 'Compra finalizada');
     }
 
     public function update(UpdateShoppingSessionRequest $request, ShoppingSession $session): JsonResponse
@@ -96,19 +74,9 @@ class ShoppingSessionController extends Controller
     public function reopen(Request $request, ShoppingSession $session): JsonResponse
     {
         $this->authorize('update', $session);
+        $session = $this->sessions->reopen($session);
 
-        if ($session->status !== 'finished') {
-            return $this->error('Sessão já está ativa', 422);
-        }
-
-        $session->update([
-            'status' => 'active',
-            'finished_at' => null,
-            'total' => null,
-            'transaction_id' => null,
-        ]);
-
-        return $this->success(new ShoppingSessionResource($session->load('items')), 'Sessão reaberta');
+        return $this->success(new ShoppingSessionResource($session), 'Sessão reaberta');
     }
 
     public function destroy(Request $request, ShoppingSession $session): JsonResponse

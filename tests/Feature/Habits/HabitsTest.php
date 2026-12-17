@@ -5,12 +5,20 @@ namespace Tests\Feature\Habits;
 use App\Domains\Habits\Models\Habit;
 use App\Domains\Habits\Models\HabitLog;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class HabitsTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Mid-afternoon in São Paulo: the UTC date and the user's date are the same day.
+        $this->travelTo(Carbon::parse('2026-11-19 15:00:00', 'UTC'));
+    }
 
     // ── log() returns HabitResource (not HabitLog raw) ───────────────────────
 

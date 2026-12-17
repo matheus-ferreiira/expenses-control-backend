@@ -2,10 +2,12 @@
 
 namespace App\Domains\Tasks\Actions;
 
+use App\Domains\Finance\Services\UserClock;
 use App\Domains\Tasks\Enums\RecurrenceType;
 use App\Domains\Tasks\Enums\TaskStatus;
 use App\Domains\Tasks\Models\Task;
 use App\Domains\Tasks\Services\RecurrenceService;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
 /**
@@ -15,10 +17,12 @@ use Illuminate\Support\Collection;
  * a próxima ocorrência só nascia ao concluir a anterior.
  *
  * Regras:
+ * - "hoje" é o dia do usuário (UserClock), não o do servidor em UTC
  * - dias perdidos não são recriados (não empilha atrasadas artificiais);
  *   apenas UMA nova ocorrência por série, na primeira data >= hoje do padrão
  * - âncora = maior due_date da série INCLUINDO deletadas (ocorrência
  *   deletada = dia pulado de propósito; não ressuscita)
+ * - a última ocorrência manda na regra: se ela deixou de repetir, a série parou
  * - série morta (todas as ocorrências deletadas) ou arquivada não rola
  */
 final class RollRecurringTaskOccurrencesAction
@@ -31,22 +35,34 @@ final class RollRecurringTaskOccurrencesAction
 
     public function executeForUser(string $userId): int
     {
-        $recurring = Task::withTrashed()
+        $rootIds = Task::withTrashed()
             ->forUser($userId)
             ->whereNotNull('recurrence_type')
             ->where('recurrence_type', '!=', RecurrenceType::None->value)
             ->whereNotNull('due_date')
-            ->orderBy('due_date')
-            ->get();
+            ->get(['id', 'parent_task_id'])
+            ->map(fn (Task $t) => $t->parent_task_id ?? $t->id)
+            ->unique()
+            ->values();
 
-        if ($recurring->isEmpty()) {
+        if ($rootIds->isEmpty()) {
             return 0;
         }
 
+        // A série inteira, inclusive ocorrências que deixaram de repetir: elas contam como âncora
+        // e dizem se a rotina parou.
+        $occurrences = Task::withTrashed()
+            ->forUser($userId)
+            ->where(fn ($q) => $q->whereIn('id', $rootIds)->orWhereIn('parent_task_id', $rootIds))
+            ->whereNotNull('due_date')
+            ->orderBy('due_date')
+            ->get();
+
+        $today = Carbon::parse(UserClock::today($userId));
         $created = 0;
 
-        foreach ($recurring->groupBy(fn (Task $t) => $t->parent_task_id ?? $t->id) as $series) {
-            if ($this->rollSeries($series)) {
+        foreach ($occurrences->groupBy(fn (Task $t) => $t->parent_task_id ?? $t->id) as $series) {
+            if ($this->rollSeries($series, $today)) {
                 $created++;
             }
         }
@@ -55,7 +71,7 @@ final class RollRecurringTaskOccurrencesAction
     }
 
     /** @param  Collection<int, Task>  $series */
-    private function rollSeries($series): bool
+    private function rollSeries($series, Carbon $today): bool
     {
         // Série viva = pelo menos uma ocorrência não deletada
         $alive = $series->filter(fn (Task $t) => $t->deleted_at === null);
@@ -65,7 +81,7 @@ final class RollRecurringTaskOccurrencesAction
 
         // Última ocorrência (inclui deletadas — âncora do padrão)
         $anchor = $series->sortByDesc('due_date')->first();
-        if ($anchor->due_date->gte(today())) {
+        if ($anchor->due_date->gte($today)) {
             return false; // já existe ocorrência de hoje ou futura
         }
 
@@ -75,17 +91,21 @@ final class RollRecurringTaskOccurrencesAction
             return false; // série arquivada não rola
         }
 
+        if (! $this->repeats($anchor) || ! $this->repeats($template)) {
+            return false; // o usuário parou de repetir na última ocorrência
+        }
+
         $config = $template->recurrence_config ?? [];
         $type = $template->recurrence_type;
 
         $nextDate = $this->recurrenceService->calculateNextDate($type, $config, $anchor->due_date);
         $steps = 0;
-        while ($nextDate->lt(today()) && $steps < self::MAX_CATCH_UP_STEPS) {
+        while ($nextDate->lt($today) && $steps < self::MAX_CATCH_UP_STEPS) {
             $nextDate = $this->recurrenceService->calculateNextDate($type, $config, $nextDate);
             $steps++;
         }
 
-        if ($nextDate->lt(today())) {
+        if ($nextDate->lt($today)) {
             return false; // padrão nunca alcançou hoje (guard)
         }
 
@@ -119,5 +139,10 @@ final class RollRecurringTaskOccurrencesAction
         }
 
         return true;
+    }
+
+    private function repeats(Task $task): bool
+    {
+        return $task->recurrence_type !== null && $task->recurrence_type !== RecurrenceType::None;
     }
 }

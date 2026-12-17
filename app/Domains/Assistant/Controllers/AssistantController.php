@@ -47,9 +47,14 @@ class AssistantController extends Controller
     public function approve(Request $request, Conversation $conversation, string $message): JsonResponse
     {
         $this->owner($request, $conversation);
-        $request->validate(['confirmed' => ['required', 'accepted']]);
+        // Only indexes of the saved proposal are accepted; the actions themselves never come from the client.
+        $data = $request->validate([
+            'confirmed' => ['required', 'accepted'],
+            'selected' => ['sometimes', 'array', 'list', 'min:1', 'max:30'],
+            'selected.*' => ['required', 'integer', 'min:0', 'max:29', 'distinct'],
+        ]);
 
-        return $this->success($this->assistant->decide($request->user(), $conversation, $message, true));
+        return $this->success($this->assistant->decide($request->user(), $conversation, $message, true, $data['selected'] ?? null));
     }
 
     public function reject(Request $request, Conversation $conversation, string $message): JsonResponse

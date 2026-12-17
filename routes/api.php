@@ -18,6 +18,9 @@ use App\Domains\Finance\Controllers\TransactionTagController;
 use App\Domains\Habits\Controllers\HabitController;
 use App\Domains\Notes\Controllers\NoteController;
 use App\Domains\Notes\Controllers\NoteTagController;
+use App\Domains\Notifications\Controllers\NotificationPreferencesController;
+use App\Domains\Notifications\Controllers\PushSubscriptionController;
+use App\Domains\Notifications\Controllers\TaskReminderActionController;
 use App\Domains\Prices\Controllers\PriceCategoryController;
 use App\Domains\Prices\Controllers\PriceProductController;
 use App\Domains\Prices\Controllers\PricePurchaseController;
@@ -55,6 +58,12 @@ Route::prefix('v1')->group(function () {
         Route::post('reset-password', [AuthController::class, 'resetPassword']);
     });
 
+    // Botões da notificação no celular: sem token de sessão, autorizados pelo link assinado (24 h)
+    Route::prefix('push/actions')->middleware(['signed:relative', 'throttle:30,1'])->group(function () {
+        Route::post('tasks/{taskId}/complete', [TaskReminderActionController::class, 'complete'])->name('push.tasks.complete');
+        Route::post('tasks/{taskId}/snooze', [TaskReminderActionController::class, 'snooze'])->name('push.tasks.snooze');
+    });
+
     // Authenticated routes
     Route::middleware('auth:sanctum')->group(function () {
 
@@ -90,6 +99,7 @@ Route::prefix('v1')->group(function () {
             Route::put('{task}', [TaskController::class, 'update']);
             Route::delete('{task}', [TaskController::class, 'destroy']);
             Route::patch('{task}/complete', [TaskController::class, 'complete']);
+            Route::patch('{task}/reopen', [TaskController::class, 'reopen']);
             Route::patch('{task}/archive', [TaskController::class, 'archive']);
             Route::patch('{task}/unarchive', [TaskController::class, 'unarchive']);
             Route::get('{task}/recurrence-history', [TaskController::class, 'recurrenceHistory']);
@@ -303,5 +313,15 @@ Route::prefix('v1')->group(function () {
             Route::put('items/{item}', [ShoppingItemController::class, 'update']);
             Route::delete('items/{item}', [ShoppingItemController::class, 'destroy']);
         });
+
+        // Notificações no celular (web push) e preferências de lembretes
+        Route::prefix('push')->group(function () {
+            Route::get('public-key', [PushSubscriptionController::class, 'publicKey']);
+            Route::post('subscriptions', [PushSubscriptionController::class, 'store'])->middleware('throttle:20,1');
+            Route::delete('subscriptions', [PushSubscriptionController::class, 'destroy']);
+            Route::post('test', [PushSubscriptionController::class, 'test'])->middleware('throttle:5,1');
+        });
+        Route::get('notifications/preferences', [NotificationPreferencesController::class, 'show']);
+        Route::put('notifications/preferences', [NotificationPreferencesController::class, 'update']);
     });
 });

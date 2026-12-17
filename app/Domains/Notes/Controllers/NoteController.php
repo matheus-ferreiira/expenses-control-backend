@@ -24,8 +24,13 @@ class NoteController extends Controller
     public function index(NoteFilterRequest $request): JsonResponse
     {
         $notes = $this->noteService->list($request->user(), $request->validated());
+        $response = $this->paginatedSuccess(NoteResource::collection($notes));
 
-        return $this->paginatedSuccess(NoteResource::collection($notes));
+        // Sidebar numbers come from the server, not from the loaded page.
+        $payload = $response->getData();
+        $payload->meta->counts = $this->noteService->counts($request->user());
+
+        return $response->setData($payload);
     }
 
     public function store(StoreNoteRequest $request): JsonResponse
@@ -49,7 +54,7 @@ class NoteController extends Controller
     public function update(UpdateNoteRequest $request, Note $note): JsonResponse
     {
         $this->authorize('update', $note);
-        $note = $this->noteService->update($note, NoteDTO::fromArray($request->validated()));
+        $note = $this->noteService->update($note, $request->validated());
 
         return $this->success(new NoteResource($note), 'Note updated');
     }

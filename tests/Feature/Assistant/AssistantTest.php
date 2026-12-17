@@ -4,10 +4,18 @@ namespace Tests\Feature\Assistant;
 
 use App\Domains\Assistant\Models\Conversation;
 use App\Domains\Assistant\Models\Message;
+use App\Domains\BankSync\Models\BankConnection;
+use App\Domains\BankSync\Models\BankConnectionAccount;
+use App\Domains\BankSync\Models\BankConnectionTransaction;
 use App\Domains\Calendar\Models\CalendarEvent;
+use App\Domains\Finance\Models\BankAccount;
+use App\Domains\Finance\Models\CreditCard;
+use App\Domains\Finance\Models\Transaction;
 use App\Domains\Habits\Models\Habit;
+use App\Domains\Habits\Models\HabitLog;
 use App\Domains\Tasks\Models\Task;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Cache;
@@ -294,5 +302,210 @@ class AssistantTest extends TestCase
         $message = Message::factory()->create(['status' => 'pending', 'actions' => []]);
         $this->approve($conversation, $message->id)->assertNotFound();
         $this->assertDatabaseHas('assistant_messages', ['id' => $message->id, 'status' => 'pending']);
+    }
+
+    public function test_per_item_approval_applies_only_selected_actions_and_skips_the_rest(): void
+    {
+        $conversation = $this->conversation();
+        $task = Task::factory()->create(['user_id' => $conversation->user_id, 'title' => 'Antigo']);
+        $this->fake([
+            $this->action(),
+            $this->action('task', 'update', $task->id, ['title' => 'Não aplicar']),
+            $this->action('event', data: ['title' => 'Treino', 'start_date' => '2026-11-18T07:00', 'end_date' => '2026-11-18T08:00']),
+        ]);
+        $id = $this->send($conversation)->assertOk()->json('data.id');
+        $task->update(['title' => 'Mudou fora do chat']);
+
+        // A selected record that changed still blocks the whole approval.
+        $this->approve($conversation, $id, ['selected' => [0, 1]])->assertConflict();
+        $this->assertDatabaseCount('tasks', 1);
+
+        // Only the selected records are checked, so the changed one does not block the others.
+        $this->approve($conversation, $id, ['selected' => [0, 2], 'actions' => [$this->action(data: ['title' => 'Adulterado'])]])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'applied')
+            ->assertJsonCount(3, 'data.results')
+            ->assertJsonPath('data.results.0.status', 'applied')
+            ->assertJsonPath('data.results.1.status', 'skipped')
+            ->assertJsonPath('data.results.1.id', $task->id)
+            ->assertJsonPath('data.results.2.status', 'applied');
+        $this->assertDatabaseHas('tasks', ['title' => 'Estudar', 'user_id' => $conversation->user_id]);
+        $this->assertDatabaseMissing('tasks', ['title' => 'Adulterado']);
+        $this->assertSame('Mudou fora do chat', $task->fresh()->title);
+        $this->assertDatabaseCount('calendar_events', 1);
+
+        // Retrying the same selection changes nothing; a different one needs a new plan.
+        $this->approve($conversation, $id, ['selected' => [2, 0]])->assertOk();
+        $this->approve($conversation, $id, ['selected' => [1]])->assertConflict();
+        $this->approve($conversation, $id)->assertConflict();
+        $this->assertDatabaseCount('tasks', 2);
+        $this->assertDatabaseCount('calendar_events', 1);
+        $this->assertSame('Mudou fora do chat', $task->fresh()->title);
+    }
+
+    public function test_selected_indexes_must_exist_in_the_saved_proposal(): void
+    {
+        $conversation = $this->conversation();
+        $this->fake([$this->action(), $this->action(data: ['title' => 'Ler'])]);
+        $id = $this->send($conversation)->assertOk()->json('data.id');
+        foreach ([[2], [], ['x'], [0, 0], [-1], 'tudo'] as $selected) {
+            $this->approve($conversation, $id, ['selected' => $selected])->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('tasks', 0);
+        $this->assertDatabaseHas('assistant_messages', ['id' => $id, 'status' => 'pending']);
+        $this->approve($conversation, $id, ['selected' => [1]])->assertOk()->assertJsonPath('data.results.0.status', 'skipped');
+        $this->assertSame(['Ler'], Task::pluck('title')->all());
+    }
+
+    public function test_complete_and_reopen_tasks_through_the_task_domain(): void
+    {
+        $conversation = $this->conversation();
+        $open = Task::factory()->create(['user_id' => $conversation->user_id, 'status' => 'pending']);
+        $done = Task::factory()->create(['user_id' => $conversation->user_id, 'status' => 'completed', 'completed_at' => now()->subHour()]);
+        $this->fake([$this->action('task', 'complete', $open->id, []), $this->action('task', 'reopen', $done->id, [])]);
+        $id = $this->send($conversation)->assertOk()
+            ->assertJsonPath('data.actions.0.before.title', $open->title)
+            ->assertJsonPath('data.actions.1.operation', 'reopen')->json('data.id');
+        $this->assertNull($open->fresh()->completed_at);
+
+        $this->approve($conversation, $id)->assertOk();
+        $this->assertSame('completed', $open->fresh()->status->value);
+        $this->assertNotNull($open->fresh()->completed_at);
+        $this->assertSame('pending', $done->fresh()->status->value);
+        $this->assertNull($done->fresh()->completed_at);
+
+        // Wrong state, extra fields or an operation of another entity never become a plan.
+        foreach ([
+            $this->action('task', 'complete', $open->id, []),
+            $this->action('task', 'reopen', $done->id, []),
+            $this->action('task', 'complete', $done->id, ['title' => 'Junto']),
+            $this->action('habit', 'complete', Habit::factory()->create(['user_id' => $conversation->user_id])->id, []),
+            $this->action('event', 'log', null, ['completed_date' => '2026-11-18']),
+        ] as $action) {
+            $this->fake([$action]);
+            $this->send($conversation)->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('assistant_messages', 2);
+    }
+
+    public function test_habit_log_creates_check_ins_for_today_or_past_and_refuses_future_dates(): void
+    {
+        // 22:30 of Nov 18 in São Paulo is already Nov 19 in UTC.
+        $this->travelTo(CarbonImmutable::parse('2026-11-19 01:30:00', 'UTC'));
+        $conversation = $this->conversation();
+        $habit = Habit::factory()->create(['user_id' => $conversation->user_id, 'start_date' => '2026-11-10']);
+        foreach (['2026-11-19', '2026-11-09'] as $outside) {
+            $this->fake([$this->action('habit', 'log', $habit->id, ['completed_date' => $outside])]);
+            $this->send($conversation)->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('assistant_messages', 0);
+
+        $removed = HabitLog::factory()->create(['habit_id' => $habit->id, 'completed_date' => '2026-11-16']);
+        $removed->delete();
+        $this->fake([
+            $this->action('habit', 'log', $habit->id, ['completed_date' => '2026-11-18']),
+            $this->action('habit', 'log', $habit->id, ['completed_date' => '2026-11-17']),
+            $this->action('habit', 'log', $habit->id, ['completed_date' => '2026-11-16']),
+        ]);
+        $id = $this->send($conversation)->assertOk()->json('data.id');
+        $this->assertSame(0, HabitLog::count());
+        // A check-in made in the app meanwhile keeps its note.
+        HabitLog::factory()->create(['habit_id' => $habit->id, 'completed_date' => '2026-11-17', 'notes' => 'Corrida leve']);
+
+        $this->approve($conversation, $id)->assertOk()->assertJsonPath('data.results.0.id', $habit->id);
+        $this->assertEqualsCanonicalizing(['2026-11-16', '2026-11-17', '2026-11-18'],
+            HabitLog::where('habit_id', $habit->id)->get()->map(fn ($log) => $log->completed_date->format('Y-m-d'))->all());
+        $this->assertSame('Corrida leve', HabitLog::whereDate('completed_date', '2026-11-17')->value('notes'));
+
+        // The same date twice in one plan is refused.
+        $this->fake([
+            $this->action('habit', 'log', $habit->id, ['completed_date' => '2026-11-15']),
+            $this->action('habit', 'log', $habit->id, ['completed_date' => '2026-11-15']),
+        ]);
+        $this->send($conversation)->assertUnprocessable();
+    }
+
+    public function test_new_actions_cannot_touch_another_users_records(): void
+    {
+        $conversation = $this->conversation();
+        $task = Task::factory()->create(['status' => 'pending']);
+        $habit = Habit::factory()->create();
+        foreach ([
+            $this->action('task', 'complete', $task->id, []),
+            $this->action('task', 'reopen', $task->id, []),
+            $this->action('habit', 'log', $habit->id, ['completed_date' => '2026-11-10']),
+        ] as $action) {
+            $this->fake([$action]);
+            $this->send($conversation)->assertUnprocessable();
+        }
+        $this->assertDatabaseCount('assistant_messages', 0);
+        $this->assertSame('pending', $task->fresh()->status->value);
+        $this->assertSame(0, HabitLog::count());
+    }
+
+    public function test_finance_summary_and_recent_activity_reach_the_model_read_only(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-18 15:00:00', 'UTC'));
+        $conversation = $this->conversation();
+        $userId = $conversation->user_id;
+        $account = BankAccount::factory()->create(['user_id' => $userId, 'type' => 'checking', 'balance' => 1500.5]);
+        BankAccount::factory()->create(['user_id' => $userId, 'type' => 'investment', 'balance' => 4321.98]);
+        BankAccount::factory()->create(['balance' => 7777.77, 'name' => 'CONTA DE OUTRO']);
+        $expense = fn (string $description, float $amount, string $date) => Transaction::factory()->create([
+            'user_id' => $userId, 'account_id' => $account->id, 'type' => 'expense', 'status' => 'pending',
+            'description' => $description, 'amount' => $amount, 'transaction_date' => $date,
+        ]);
+        $expense('Aluguel', 1200, '2026-11-22');
+        $expense('Internet', 99.9, '2026-11-10');
+        $expense('IPVA', 900, '2026-12-10');
+        Transaction::factory()->create(['description' => 'GASTO DE OUTRO', 'status' => 'pending', 'transaction_date' => '2026-11-19']);
+        $card = CreditCard::factory()->create(['user_id' => $userId, 'bank_account_id' => $account->id, 'name' => 'Nubank', 'closing_day' => 13, 'due_day' => 20]);
+        foreach ([['2026-11-05', 300], ['2026-11-17', 80]] as [$date, $amount]) {
+            Transaction::factory()->create([
+                'user_id' => $userId, 'account_id' => null, 'card_id' => $card->id, 'type' => 'expense',
+                'status' => 'confirmed', 'amount' => $amount, 'transaction_date' => $date, 'description' => 'Compra',
+            ]);
+        }
+        $bank = BankConnectionAccount::factory()->create(['bank_connection_id' => BankConnection::factory()->create(['user_id' => $userId])->id]);
+        foreach (['new', 'new', 'matched'] as $status) {
+            BankConnectionTransaction::create([
+                'bank_connection_account_id' => $bank->id, 'user_id' => $userId, 'external_transaction_id' => (string) Str::uuid(),
+                'date' => '2026-11-17', 'description' => 'Pix', 'amount_cents' => 1000, 'direction' => 'out',
+                'status' => 'posted', 'payload' => [], 'review_status' => $status,
+            ]);
+        }
+        Task::factory()->create(['user_id' => $userId, 'title' => 'Feito hoje', 'status' => 'completed', 'completed_at' => now()->subHours(2)]);
+        Task::factory()->create(['user_id' => $userId, 'title' => 'Feito semana passada', 'status' => 'completed', 'completed_at' => now()->subWeek(), 'updated_at' => now()->subWeek()]);
+        $habit = Habit::factory()->create(['user_id' => $userId, 'name' => 'Ler']);
+        HabitLog::factory()->create(['habit_id' => $habit->id, 'completed_date' => '2026-11-17']);
+        $ledger = Transaction::count();
+
+        $this->fake();
+        $this->send($conversation)->assertOk();
+        $content = Http::recorded()->first()[0]->data()['input'][0]['content'];
+        $context = json_decode(Str::after($content, 'Contexto atual do aplicativo (dados): '), true);
+        $finance = $context['finance'];
+
+        $this->assertSame('2026-11-18', $context['today']);
+        $this->assertEquals(1500.5, $finance['available_balance']);
+        $this->assertSame(['Aluguel'], array_column($finance['expenses_due'], 'description'));
+        $this->assertEquals(1200, $finance['expenses_due_total']);
+        $this->assertSame(['Internet'], array_column($finance['overdue_expenses'], 'description'));
+        $this->assertEquals([['card' => 'Nubank', 'due_date' => '2026-11-20', 'amount' => 300, 'overdue' => false]], $finance['card_bills_due']);
+        $this->assertEquals(80, $finance['open_card_bill_total']);
+        $this->assertSame(2, $finance['bank_items_to_review']);
+        $this->assertSame(['Feito hoje'], array_column($context['completed_tasks'], 'title'));
+        $this->assertSame(['2026-11-17'], $context['habits'][0]['logged_last_7_days']);
+        foreach (['IPVA', 'DE OUTRO', '7777.77', '4321.98'] as $hidden) {
+            $this->assertStringNotContainsString($hidden, $content);
+        }
+        Http::assertSent(fn ($request) => str_contains($request['instructions'], 'Fechar o dia')
+            && str_contains($request['instructions'], 'Nunca invente'));
+        $this->assertSame($ledger, Transaction::count());
+
+        config(['assistant.finance_context' => false]);
+        $this->fake();
+        $this->send($conversation)->assertOk();
+        $this->assertStringNotContainsString('Aluguel', Http::recorded()->first()[0]->data()['input'][0]['content']);
     }
 }

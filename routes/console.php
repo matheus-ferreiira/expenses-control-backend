@@ -19,3 +19,6 @@ Schedule::command('tasks:roll-recurrences')->dailyAt('03:10');
 // Bancos conectados (Pluggy): o MeuPluggy lê cada banco 1x por dia, num horário que muda. De hora em hora
 // perguntamos à Pluggy se ela leu de novo (uma chamada) e só então relemos contas e transações.
 Schedule::command('bank-sync:pull')->hourly()->withoutOverlapping();
+
+// Lembretes no celular (web push), no fuso de cada usuário; reminder_deliveries impede repetição.
+Schedule::command('reminders:send')->everyFiveMinutes()->withoutOverlapping();

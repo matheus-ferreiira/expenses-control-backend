@@ -23,15 +23,31 @@ final readonly class CalendarEventDTO
     {
         return new self(
             title: $data['title'],
-            startDate: $data['start_date'],
-            endDate: $data['end_date'],
+            startDate: (string) $data['start_date'],
+            endDate: (string) $data['end_date'],
             description: $data['description'] ?? null,
             location: $data['location'] ?? null,
             isAllDay: (bool) ($data['is_all_day'] ?? false),
             color: $data['color'] ?? null,
             source: EventSource::from($data['source'] ?? EventSource::Manual->value),
             externalId: $data['external_id'] ?? null,
-            recurrenceRule: $data['recurrence_rule'] ?? null,
+            recurrenceRule: RecurrenceRule::normalize($data['recurrence_rule'] ?? null),
+        );
+    }
+
+    public function withDates(string $startDate, string $endDate): self
+    {
+        return new self(
+            title: $this->title,
+            startDate: $startDate,
+            endDate: $endDate,
+            description: $this->description,
+            location: $this->location,
+            isAllDay: $this->isAllDay,
+            color: $this->color,
+            source: $this->source,
+            externalId: $this->externalId,
+            recurrenceRule: $this->recurrenceRule,
         );
     }
 }

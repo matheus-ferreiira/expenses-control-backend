@@ -91,9 +91,10 @@ class ReserveAccountTest extends TestCase
         $this->assertTrue($accounts['Caixinha Nubank']['is_reserve']);
         $this->assertFalse($accounts['Nubank']['is_reserve']);
 
+        // Hoje: "Nas contas" leaves the savings box out, as the Visão Geral does (values in cents)
         $finance = $this->actingAs($user, 'sanctum')->getJson('/api/v1/dashboard')->assertOk()->json('data.finance');
-        $this->assertEqualsWithDelta(519.44, $finance['total_balance'], 0.001);
-        $this->assertEqualsWithDelta(500, $finance['reserve_balance'], 0.001);
-        $this->assertEqualsWithDelta(500, $finance['month_reserved'], 0.001);
+        $this->assertSame(51944, $finance['available_cents']);
+        $this->assertSame(50000, $finance['reserve_cents']);
+        $this->assertSame(50000, $finance['month']['reserved_cents']);
     }
 }

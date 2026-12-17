@@ -200,10 +200,11 @@ final class BankAccountService
     /**
      * What is still owed on card statements due up to $until (including overdue ones).
      * Only applies to the present and the future: past months are already settled history.
+     * Also used by Hoje (DashboardService) for the bills due in the next days.
      *
      * @return array{cents: int, items: list<array{card_id: string, card_name: string, cycle: string, due_on: string, remaining_cents: int}>}
      */
-    private function cardStatementsDue(User $user, string $until): array
+    public function cardStatementsDue(User $user, string $until): array
     {
         $today = Carbon::now($user->timezone ?: 'America/Sao_Paulo')->toDateString();
         if ($until < $today) {

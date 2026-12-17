@@ -13,6 +13,8 @@ class TaskFilterRequest extends BaseFormRequest
     {
         return [
             'status' => ['nullable', new Enum(TaskStatus::class)],
+            // Só em aberto (pendente + em andamento)
+            'open' => ['nullable', 'boolean'],
             'priority' => ['nullable', new Enum(TaskPriority::class)],
             'label_id' => ['nullable', 'uuid'],
             'list_id' => ['nullable', 'uuid'],
@@ -21,7 +23,7 @@ class TaskFilterRequest extends BaseFormRequest
             'search' => ['nullable', 'string', 'max:255'],
             'due_date' => ['nullable', 'date'],
             'archived' => ['nullable', 'boolean'],
-            'sort_by' => ['nullable', 'in:position,due_date,created_at,priority,title'],
+            'sort_by' => ['nullable', 'in:position,due_date,created_at,priority,title,completed_at'],
             'sort_direction' => ['nullable', 'in:asc,desc'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:500'],
         ];

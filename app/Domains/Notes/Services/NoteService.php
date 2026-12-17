@@ -18,11 +18,17 @@ final class NoteService
         private readonly UpdateNoteAction $updateNote,
     ) {}
 
+    public const DEFAULT_PER_PAGE = 30;
+
+    /**
+     * One page of notes for a view (active or archived, optionally pinned/favorite/tag) and search.
+     * Order: pinned first, then most recently edited; `id` breaks ties so pages never overlap.
+     */
     public function list(User $user, array $filters = []): LengthAwarePaginator
     {
         $query = Note::forUser($user->id)->with('tags');
 
-        if (isset($filters['archived']) && $filters['archived']) {
+        if (! empty($filters['archived'])) {
             $query->archived();
         } else {
             $query->active();
@@ -40,15 +46,46 @@ final class NoteService
             $query->whereHas('tags', fn ($q) => $q->where('note_tags.id', $filters['tag_id']));
         }
 
-        if (! empty($filters['search'])) {
-            $term = $filters['search'];
-            $query->where(function ($q) use ($term) {
-                $q->where('title', 'ilike', "%{$term}%")
-                    ->orWhere('content', 'ilike', "%{$term}%");
+        $term = trim((string) ($filters['search'] ?? ''));
+        if ($term !== '') {
+            // LIKE works on MySQL (case- and accent-insensitive with the default collation).
+            $pattern = '%'.$this->escapeLike($term).'%';
+            $query->where(function ($q) use ($pattern) {
+                $q->where('title', 'like', $pattern)
+                    ->orWhere('content', 'like', $pattern);
             });
         }
 
-        return $query->orderByDesc('is_pinned')->orderByDesc('updated_at')->paginate(30);
+        return $query
+            ->orderByDesc('is_pinned')
+            ->orderByDesc('updated_at')
+            ->orderByDesc('id')
+            ->paginate((int) ($filters['per_page'] ?? self::DEFAULT_PER_PAGE));
+    }
+
+    /**
+     * How many notes each sidebar view has, independent of search and paging.
+     *
+     * @return array{all: int, favorites: int, pinned: int, archived: int, tags: object}
+     */
+    public function counts(User $user): array
+    {
+        $notes = fn () => Note::forUser($user->id);
+
+        $tagCounts = NoteTag::forUser($user->id)
+            ->withCount(['notes' => fn ($q) => $q->active()])
+            ->get()
+            ->mapWithKeys(fn (NoteTag $tag) => [$tag->id => (int) $tag->notes_count])
+            ->all();
+
+        return [
+            'all' => $notes()->active()->count(),
+            'favorites' => $notes()->active()->favorite()->count(),
+            'pinned' => $notes()->active()->pinned()->count(),
+            'archived' => $notes()->archived()->count(),
+            // Object so an empty map is `{}` in JSON, not `[]`.
+            'tags' => (object) $tagCounts,
+        ];
     }
 
     public function create(User $user, NoteDTO $dto): Note
@@ -56,9 +93,12 @@ final class NoteService
         return $this->createNote->execute($user, $dto);
     }
 
-    public function update(Note $note, NoteDTO $dto): Note
+    /**
+     * @param  array<string, mixed>  $data  validated fields; absent fields keep their value
+     */
+    public function update(Note $note, array $data): Note
     {
-        return $this->updateNote->execute($note, $dto);
+        return $this->updateNote->execute($note, $data);
     }
 
     public function delete(Note $note): void
@@ -118,5 +158,11 @@ final class NoteService
     public function deleteTag(NoteTag $tag): void
     {
         $tag->delete();
+    }
+
+    /** Typed `%` and `_` are searched literally, not as wildcards. */
+    private function escapeLike(string $term): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term);
     }
 }

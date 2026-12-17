@@ -5,9 +5,11 @@ namespace App\Domains\Calendar\Controllers;
 use App\Domains\Calendar\DTOs\CalendarEventDTO;
 use App\Domains\Calendar\Models\CalendarEvent;
 use App\Domains\Calendar\Requests\CalendarEventFilterRequest;
+use App\Domains\Calendar\Requests\DeleteCalendarEventRequest;
 use App\Domains\Calendar\Requests\StoreCalendarEventRequest;
 use App\Domains\Calendar\Requests\UpdateCalendarEventRequest;
 use App\Domains\Calendar\Resources\CalendarEventResource;
+use App\Domains\Calendar\Resources\CalendarOccurrenceResource;
 use App\Domains\Calendar\Services\CalendarService;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
@@ -19,23 +21,21 @@ class CalendarEventController extends Controller
         private readonly CalendarService $calendarService,
     ) {}
 
+    /** Occurrences in the window: recurring events appear once per repetition. */
     public function index(CalendarEventFilterRequest $request): JsonResponse
     {
-        $events = $this->calendarService->getEventsInRange(
-            $request->user(),
-            $request->validated()['start_date'],
-            $request->validated()['end_date']
-        );
+        [$from, $to] = $request->range();
+        $occurrences = $this->calendarService->occurrencesInRange($request->user(), $from, $to);
 
-        return $this->success(CalendarEventResource::collection($events));
+        return $this->success(CalendarOccurrenceResource::collection($occurrences));
     }
 
     public function upcoming(Request $request): JsonResponse
     {
         $days = max(1, min(365, (int) $request->query('days', 7)));
-        $events = $this->calendarService->getUpcomingEvents($request->user(), $days);
+        $occurrences = $this->calendarService->upcomingOccurrences($request->user(), $days);
 
-        return $this->success(CalendarEventResource::collection($events));
+        return $this->success(CalendarOccurrenceResource::collection($occurrences));
     }
 
     public function store(StoreCalendarEventRequest $request): JsonResponse
@@ -58,6 +58,13 @@ class CalendarEventController extends Controller
     public function update(UpdateCalendarEventRequest $request, CalendarEvent $calendarEvent): JsonResponse
     {
         $this->authorize('update', $calendarEvent);
+        $occurrenceDate = $request->validated('occurrence_date');
+
+        if ($request->validated('scope') === 'occurrence') {
+            $event = $this->calendarService->detachOccurrence($calendarEvent, $occurrenceDate, $request->fields());
+
+            return $this->created(new CalendarEventResource($event), 'Occurrence updated');
+        }
 
         $data = array_merge([
             'title' => $calendarEvent->title,
@@ -68,17 +75,22 @@ class CalendarEventController extends Controller
             'is_all_day' => $calendarEvent->is_all_day,
             'color' => $calendarEvent->color,
             'recurrence_rule' => $calendarEvent->recurrence_rule,
-        ], $request->validated());
+        ], $request->fields());
 
-        $event = $this->calendarService->update($calendarEvent, CalendarEventDTO::fromArray($data));
+        $event = $this->calendarService->updateSeries($calendarEvent, CalendarEventDTO::fromArray($data), $occurrenceDate);
 
         return $this->success(new CalendarEventResource($event), 'Event updated');
     }
 
-    public function destroy(Request $request, CalendarEvent $calendarEvent): JsonResponse
+    public function destroy(DeleteCalendarEventRequest $request, CalendarEvent $calendarEvent): JsonResponse
     {
         $this->authorize('delete', $calendarEvent);
-        $this->calendarService->delete($calendarEvent);
+
+        if ($request->validated('scope') === 'occurrence') {
+            $this->calendarService->deleteOccurrence($calendarEvent, $request->validated('occurrence_date'));
+        } else {
+            $this->calendarService->delete($calendarEvent);
+        }
 
         return $this->noContent();
     }

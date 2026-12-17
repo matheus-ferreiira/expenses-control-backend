@@ -27,6 +27,7 @@ class TaskResource extends JsonResource
             'parent_task_id' => $this->parent_task_id,
             'order' => $this->position,
             'is_archived' => $this->is_archived,
+            'task_list_id' => $this->task_list_id,
             'task_list' => $this->whenLoaded('taskList', fn () => new TaskListResource($this->taskList)),
             'tags' => TaskTagResource::collection($this->whenLoaded('tags')),
             'estimated_minutes' => $this->estimated_minutes,

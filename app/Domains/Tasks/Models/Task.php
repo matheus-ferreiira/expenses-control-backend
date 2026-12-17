@@ -2,6 +2,7 @@
 
 namespace App\Domains\Tasks\Models;
 
+use App\Domains\Finance\Services\UserClock;
 use App\Domains\Tasks\Enums\RecurrenceType;
 use App\Domains\Tasks\Enums\TaskPriority;
 use App\Domains\Tasks\Enums\TaskStatus;
@@ -108,16 +109,24 @@ class Task extends Model
         return $query->where('is_archived', false);
     }
 
-    public function scopeDueToday(Builder $query): Builder
+    /**
+     * @param  string|null  $today  Y-m-d no fuso do usuário (UserClock::today). Sem ele, usa o fuso
+     *                              padrão do app (Brasília), nunca o UTC do servidor.
+     */
+    public function scopeDueToday(Builder $query, ?string $today = null): Builder
     {
-        return $query->whereDate('due_date', today());
+        return $query->whereDate('due_date', $today ?? UserClock::today(null));
     }
 
-    public function scopeOverdue(Builder $query): Builder
+    /**
+     * Atrasada = o DIA passou e a tarefa segue aberta (pendente ou em andamento). Tarefa de hoje
+     * (com ou sem horário) ainda é "de hoje": só vira atrasada amanhã. Consistente com a UI.
+     *
+     * @param  string|null  $today  Y-m-d no fuso do usuário (UserClock::today).
+     */
+    public function scopeOverdue(Builder $query, ?string $today = null): Builder
     {
-        // Atrasada = o DIA passou. Tarefa de hoje (com ou sem horário) ainda é
-        // "de hoje" — só vira atrasada amanhã. Consistente com a UI do módulo.
-        return $query->where('status', '!=', TaskStatus::Completed->value)
-            ->whereDate('due_date', '<', today());
+        return $query->whereIn('status', [TaskStatus::Pending->value, TaskStatus::InProgress->value])
+            ->whereDate('due_date', '<', $today ?? UserClock::today(null));
     }
 }

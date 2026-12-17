@@ -2,11 +2,13 @@
 
 namespace App\Domains\Tasks\Services;
 
+use App\Domains\Finance\Services\UserClock;
 use App\Domains\Tasks\Actions\ArchiveTaskAction;
 use App\Domains\Tasks\Actions\CompleteTaskAction;
 use App\Domains\Tasks\Actions\CreateTaskAction;
 use App\Domains\Tasks\Actions\CreateTaskListAction;
 use App\Domains\Tasks\Actions\CreateTaskTagAction;
+use App\Domains\Tasks\Actions\ReopenTaskAction;
 use App\Domains\Tasks\Actions\ReorderTasksAction;
 use App\Domains\Tasks\Actions\RollRecurringTaskOccurrencesAction;
 use App\Domains\Tasks\Actions\UpdateTaskAction;
@@ -20,7 +22,6 @@ use App\Domains\Tasks\Models\TaskLabel;
 use App\Domains\Tasks\Models\TaskList;
 use App\Domains\Tasks\Models\TaskTag;
 use App\Models\User;
-use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -38,6 +39,7 @@ final class TaskService
         private readonly CreateTaskTagAction $createTaskTag,
         private readonly UpdateTaskTagAction $updateTaskTag,
         private readonly RollRecurringTaskOccurrencesAction $rollRecurrences,
+        private readonly ReopenTaskAction $reopenTask,
     ) {}
 
     public function list(User $user, array $filters = []): LengthAwarePaginator
@@ -59,6 +61,11 @@ final class TaskService
             $query->where('status', $filters['status']);
         }
 
+        // Em aberto = pendente ou em andamento (o que a tela precisa carregar inteiro)
+        if (! empty($filters['open'])) {
+            $query->pending();
+        }
+
         if (! empty($filters['priority'])) {
             $query->where('priority', $filters['priority']);
         }
@@ -76,11 +83,12 @@ final class TaskService
         }
 
         if (! empty($filters['period'])) {
-            $today = Carbon::today();
+            // Dia do usuário (Brasília), não o do servidor em UTC
+            $today = UserClock::today($user);
             match ($filters['period']) {
                 'today' => $query->whereDate('due_date', $today),
-                'upcoming' => $query->where('due_date', '>', $today)->whereDate('due_date', '>', $today),
-                'overdue' => $query->overdue(),
+                'upcoming' => $query->whereDate('due_date', '>', $today),
+                'overdue' => $query->overdue($today),
                 'no_date' => $query->whereNull('due_date'),
                 default => null,
             };
@@ -94,12 +102,14 @@ final class TaskService
             $query->whereDate('due_date', $filters['due_date']);
         }
 
-        $allowedSorts = ['position', 'created_at', 'due_date', 'priority', 'title', 'status'];
+        $allowedSorts = ['position', 'created_at', 'due_date', 'priority', 'title', 'status', 'completed_at'];
         $sortBy = in_array($filters['sort_by'] ?? null, $allowedSorts, true)
             ? $filters['sort_by']
             : 'position';
         $sortDir = strtolower($filters['sort_direction'] ?? 'asc') === 'desc' ? 'desc' : 'asc';
-        $query->orderBy($sortBy, $sortDir);
+        // Desempate fixo: ocorrências da mesma rotina repetem a posição, e sem ele uma tarefa
+        // podia aparecer em duas páginas e outra em nenhuma.
+        $query->orderBy($sortBy, $sortDir)->orderBy('id');
 
         return $query->paginate($filters['per_page'] ?? 15);
     }
@@ -110,7 +120,7 @@ final class TaskService
      */
     private function keepRecurrencesRolling(User $user): void
     {
-        $key = "tasks:recurrences-rolled:{$user->id}:".today()->toDateString();
+        $key = "tasks:recurrences-rolled:{$user->id}:".UserClock::today($user);
 
         if (Cache::add($key, true, now()->addDay())) {
             $this->rollRecurrences->executeForUser($user->id);
@@ -130,6 +140,11 @@ final class TaskService
     public function complete(Task $task): Task
     {
         return $this->completeTask->execute($task);
+    }
+
+    public function reopen(Task $task): Task
+    {
+        return $this->reopenTask->execute($task);
     }
 
     public function archive(Task $task, bool $archive = true): Task

@@ -191,6 +191,7 @@ class TasksTest extends TestCase
 
     public function test_completed_tasks_are_excluded_from_overdue_scope(): void
     {
+        $this->travelTo('2026-11-19 15:00:00'); // mesmo dia em UTC e em Brasília
         $user = User::factory()->create();
         $completed = Task::factory()->create([
             'user_id' => $user->id,

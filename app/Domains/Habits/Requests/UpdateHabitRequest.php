@@ -8,6 +8,8 @@ use Illuminate\Validation\Rules\Enum;
 
 class UpdateHabitRequest extends BaseFormRequest
 {
+    use ValidatesHabitSchedule;
+
     public function rules(): array
     {
         return [
@@ -16,8 +18,8 @@ class UpdateHabitRequest extends BaseFormRequest
             'description' => ['nullable', 'string'],
             'frequency_type' => ['nullable', new Enum(FrequencyType::class)],
             'target_frequency' => ['nullable', 'integer', 'min:1', 'max:365'],
-            'target_days' => ['sometimes', 'nullable', 'array'],
-            'target_days.*' => ['integer', 'min:0', 'max:6'],
+            'target_days' => ['sometimes', 'nullable', 'array', 'max:7'],
+            'target_days.*' => ['integer', 'between:0,6', 'distinct'],
             'color' => ['nullable', 'string', 'max:20'],
             'icon' => ['nullable', 'string', 'max:50'],
         ];

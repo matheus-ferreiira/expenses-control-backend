@@ -39,9 +39,24 @@ class Habit extends Model
         'archived_at' => 'datetime',
     ];
 
+    /** Progress by schedule computed by HabitStreakService::summarizeMany() (not persisted). */
+    private ?array $scheduleProgress = null;
+
     protected static function newFactory(): HabitFactory
     {
         return HabitFactory::new();
+    }
+
+    public function setScheduleProgress(array $progress): static
+    {
+        $this->scheduleProgress = $progress;
+
+        return $this;
+    }
+
+    public function scheduleProgress(): ?array
+    {
+        return $this->scheduleProgress;
     }
 
     public function user(): BelongsTo
