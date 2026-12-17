@@ -4,7 +4,8 @@ namespace App\Domains\Assistant\Services;
 
 use App\Domains\Assistant\Models\Conversation;
 use App\Domains\Assistant\Models\Message;
-use App\Domains\Calendar\Models\CalendarEvent;
+use App\Domains\Calendar\DTOs\CalendarOccurrence;
+use App\Domains\Calendar\Services\CalendarOccurrences;
 use App\Domains\Finance\Services\UserClock;
 use App\Domains\Habits\Models\Habit;
 use App\Domains\Tasks\Enums\TaskStatus;
@@ -44,11 +45,15 @@ final class AssistantService
         $habits = Habit::forUser($user->id)->active()
             ->with(['logs' => fn ($q) => $q->where('completed_date', '>=', $logsFrom)->orderBy('completed_date')])
             ->orderBy('name')->orderBy('id')->limit(101)->get();
-        $events = CalendarEvent::forUser($user->id)->inRange($start->utc()->format('Y-m-d H:i:s'), $end->utc()->format('Y-m-d H:i:s'))
-            ->orderBy('start_date')->orderBy('id')->limit(101)->get();
+        // One item per repetition, as the Agenda shows them.
+        $events = CalendarOccurrences::between($user, $start, $end);
+        $fields = fn ($model, $entity) => array_map(
+            fn ($value) => is_string($value) ? Str::limit($value, 350) : $value,
+            $this->actions->snapshot($model, $entity, $timezone),
+        );
         $pack = fn ($items, $entity, ?callable $extra = null) => $items->take(100)->map(fn ($model) => [
             'id' => $model->id,
-            ...array_map(fn ($value) => is_string($value) ? Str::limit($value, 350) : $value, $this->actions->snapshot($model, $entity, $timezone)),
+            ...$fields($model, $entity),
             ...($extra ? $extra($model) : []),
         ])->all();
 
@@ -72,7 +77,13 @@ final class AssistantService
             'habits' => $pack($habits, 'habit', fn (Habit $habit) => [
                 'logged_last_7_days' => $habit->logs->map(fn ($log) => $log->completed_date->format('Y-m-d'))->values()->all(),
             ]),
-            'events' => $pack($events, 'event'),
+            'events' => $events->take(100)->map(fn (CalendarOccurrence $occurrence) => [
+                'id' => $occurrence->eventId,
+                ...$fields($occurrence->event, 'event'),
+                'start_date' => $occurrence->start->setTimezone($timezone)->format('Y-m-d\TH:i'),
+                'end_date' => $occurrence->end->setTimezone($timezone)->format('Y-m-d\TH:i'),
+                'is_recurring' => $occurrence->isRecurring,
+            ])->values()->all(),
             'finance' => config('assistant.finance_context', true)
                 ? $this->finance->summary($user)
                 : ['available' => false, 'note' => 'Resumo financeiro desativado neste servidor.'],

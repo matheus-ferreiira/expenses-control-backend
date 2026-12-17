@@ -144,6 +144,63 @@ class AssistantTest extends TestCase
         });
     }
 
+    public function test_context_lists_every_repetition_and_all_day_events_on_their_own_date(): void
+    {
+        $this->travelTo(now()->setDate(2026, 11, 18)->setTime(12, 0));
+        $conversation = $this->conversation();
+        // Started weeks before the window: Tuesday 19:00 in Brasília.
+        CalendarEvent::factory()->create([
+            'user_id' => $conversation->user_id, 'title' => 'Treino', 'is_all_day' => false, 'recurrence_rule' => 'FREQ=WEEKLY;BYDAY=TU',
+            'start_date' => '2026-10-06 22:00:00', 'end_date' => '2026-10-06 23:00:00',
+        ]);
+        CalendarEvent::factory()->allDay()->create([
+            'user_id' => $conversation->user_id, 'title' => 'Aniversário',
+            'start_date' => '2026-11-20 00:00:00', 'end_date' => '2026-11-20 00:00:00',
+        ]);
+        $this->fake();
+        $this->send($conversation)->assertOk();
+
+        $content = Http::recorded()->last()[0]['input'][0]['content'];
+        $events = json_decode(Str::after($content, 'Contexto atual do aplicativo (dados): '), true)['events'];
+        $this->assertSame(
+            [['Aniversário', '2026-11-20T00:00', false], ['Treino', '2026-11-24T19:00', true], ['Treino', '2026-12-01T19:00', true]],
+            array_map(fn ($e) => [$e['title'], $e['start_date'], $e['is_recurring']], $events),
+        );
+        $this->assertSame('2026-11-20T23:59', $events[0]['end_date']);
+    }
+
+    public function test_plan_cannot_change_an_event_that_repeats(): void
+    {
+        $conversation = $this->conversation();
+        $series = CalendarEvent::factory()->create(['user_id' => $conversation->user_id, 'title' => 'Treino', 'recurrence_rule' => 'FREQ=DAILY']);
+
+        $this->fake([$this->action('event', 'delete', $series->id, [])]);
+        $this->send($conversation)->assertUnprocessable()
+            ->assertJsonPath('errors.actions.0', 'O plano muda um evento que se repete. Altere esse evento pela Agenda.');
+        $this->fake([$this->action('event', 'update', $series->id, ['title' => 'Outro'])]);
+        $this->send($conversation)->assertUnprocessable();
+
+        $this->assertNotSoftDeleted($series);
+        $this->assertSame('Treino', $series->fresh()->title);
+    }
+
+    public function test_renaming_an_all_day_event_keeps_its_date(): void
+    {
+        $conversation = $this->conversation();
+        $event = CalendarEvent::factory()->allDay()->create([
+            'user_id' => $conversation->user_id, 'start_date' => '2026-11-20 00:00:00', 'end_date' => '2026-11-21 00:00:00',
+        ]);
+        $this->fake([$this->action('event', 'update', $event->id, ['title' => 'Viagem'])]);
+        $id = $this->send($conversation)->assertOk()->json('data.id');
+        $this->approve($conversation, $id)->assertOk();
+
+        $event->refresh();
+        $this->assertSame('Viagem', $event->title);
+        $this->assertSame(['2026-11-20 00:00:00', '2026-11-21 00:00:00'], [
+            $event->start_date->format('Y-m-d H:i:s'), $event->end_date->format('Y-m-d H:i:s'),
+        ]);
+    }
+
     public function test_ai_cannot_reference_another_users_record_or_inject_fields(): void
     {
         $conversation = $this->conversation();

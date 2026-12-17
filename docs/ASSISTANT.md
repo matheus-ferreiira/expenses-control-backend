@@ -40,7 +40,9 @@ A migration consta na lista de release; adicionar o arquivo não executa a migra
 - Histórico e propostas ficam em `assistant_conversations` e `assistant_messages`, no MySQL.
 - A OpenAI recebe a mensagem, até 20 mensagens recentes (reduzidas acima de 60 KB), tarefas
   pendentes/atrasadas/sem data, até 30 concluídas desde ontem, hábitos ativos com as marcações dos últimos 7 dias
-  e eventos dos 14 dias a partir da data selecionada.
+  e eventos dos 14 dias a partir da data selecionada (um item por repetição, com `is_recurring`).
+- Eventos que se repetem entram só para leitura: uma mudança pelo chat valeria para a série inteira, então o plano que
+  edita ou exclui um deles é recusado e o usuário é mandado para a Agenda.
 - **Finanças, só leitura** (`AssistantFinanceContext`): também vão para a OpenAI o saldo disponível nas contas, as
   despesas previstas e atrasadas (descrição, data e valor), as faturas que vencem em 7 dias, o total da fatura aberta
   e quantos itens esperam em "A lançar". Não há ações de finanças. `ASSISTANT_FINANCE_CONTEXT=false` desliga o envio.

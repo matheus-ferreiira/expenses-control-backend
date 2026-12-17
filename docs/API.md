@@ -660,15 +660,61 @@ Gasto confirmado por categoria entre duas datas. **Query:** `start_date`, `end_d
 
 ## Calendar
 
-### GET /calendar 🔒
-Eventos no período.
+Dias e horas são os do fuso do perfil do usuário. Um evento que se repete é **uma linha** no banco (a série) e
+aparece na listagem **uma vez por repetição**.
 
-**Query:** `?start_date=2026-05-01&end_date=2026-05-31`
+### GET /calendar 🔒
+Ocorrências no período, por início.
+
+**Query:** `?start_date=2026-05-01&end_date=2026-05-31`. Data simples = dia inteiro no fuso do usuário; com hora,
+vale o instante. Até 400 dias.
+
+```json
+{
+  "id": "9f3c…:2026-05-12",
+  "event_id": "9f3c…",
+  "series_id": "9f3c…",
+  "is_recurring": true,
+  "occurrence_date": "2026-05-12",
+  "title": "Treino",
+  "start_date": "2026-05-12T22:00:00.000000Z",
+  "end_date": "2026-05-12T23:00:00.000000Z",
+  "start_day": "2026-05-12",
+  "end_day": "2026-05-12",
+  "is_all_day": false,
+  "recurrence_rule": "FREQ=WEEKLY;BYDAY=TU"
+}
+```
+
+- `id` é único por ocorrência; editar e excluir usam `event_id`.
+- `start_day`/`end_day` são os dias do usuário cobertos pelo evento: use-os para colocar no dia, nunca a data UTC.
 
 ### GET /calendar/upcoming 🔒
-Próximos eventos.
+Ocorrências de agora até `?days=7` dias à frente (1 a 365), no mesmo formato.
 
-**Query:** `?days=7`
+### POST /calendar 🔒
+`title`, `start_date`, `end_date` obrigatórios; `description`, `location`, `is_all_day`, `color`, `recurrence_rule`
+opcionais. Evento de dia inteiro usa datas simples (`2026-05-12`).
+
+`recurrence_rule` aceita um subconjunto de RRULE: `FREQ=DAILY|WEEKLY|MONTHLY|YEARLY`, `INTERVAL`, `COUNT` **ou** `UNTIL`
+e `BYDAY` (só na semanal, sem número). O resto é recusado (422). Se a data de início não cai num dos dias de
+`BYDAY`, o evento começa no primeiro deles ("seg e qua" criado numa terça começa na quarta).
+
+### PUT /calendar/{event_id} 🔒
+Campos enviados substituem os atuais; `null` limpa `description`, `location`, `color` ou a repetição. Num evento que se
+repete, envie também qual dia o usuário abriu:
+
+| `scope` | `occurrence_date` | Efeito |
+|---|---|---|
+| `series` (padrão) | recomendado | Muda todos os dias. As datas enviadas são as do dia aberto: a série anda o mesmo tanto, sem perder o que passou |
+| `occurrence` | obrigatório | Só esse dia: vira um evento avulso (201, devolvido na resposta) e a série pula a data |
+
+Sem `occurrence_date`, as datas enviadas viram o novo início da série. Desligar a repetição (`recurrence_rule: null`)
+deixa só o dia enviado.
+
+### DELETE /calendar/{event_id} 🔒
+Exclui o evento; numa série, todos os dias e os que foram mudados à parte. Com
+`?scope=occurrence&occurrence_date=2026-05-12`, tira só aquele dia.
 
 ---
 

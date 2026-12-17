@@ -64,7 +64,7 @@ app/
 │   ├── BankSync/    conexão bancária Pluggy/MeuPluggy (cópia de contas e transações do banco)
 │   ├── Tasks/       tarefas, subtarefas, listas, tags, labels, recorrência
 │   ├── Habits/      hábitos, logs, streaks, heatmap
-│   ├── Calendar/    eventos
+│   ├── Calendar/    eventos; repetições só por CalendarOccurrences::between
 │   ├── Notes/       notas e tags de notas
 │   ├── Bookmarks/   coleções e links
 │   ├── Prices/      categorias, lojas, produtos, registros de preço, compras, vendas, patrimônio

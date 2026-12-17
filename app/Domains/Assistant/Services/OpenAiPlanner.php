@@ -32,6 +32,7 @@ Datas das tarefas/hábitos: YYYY-MM-DD. Horários das tarefas: HH:mm. Eventos: Y
 Prioridade: low, normal, high ou urgent. Recorrência de tarefa: none, daily, weekdays, weekly, monthly ou yearly, sempre com data inicial.
 Hábitos: frequency_type daily, weekly, monthly ou custom; target_frequency inteiro >=1; target_days usa 0=domingo até 6=sábado (obrigatório em custom).
 Rotina diária pode usar tarefas recorrentes ou hábitos; não duplique os dois para a mesma atividade sem necessidade.
+Eventos com is_recurring true se repetem: considere-os no plano, mas não proponha update nem delete deles; diga para mudar pela Agenda.
 Eventos são blocos na agenda. Tarefas são ações a fazer. Hábitos são atividades recorrentes acompanhadas por check-ins.
 No máximo 30 ações por proposta. Para mais itens, divida o trabalho em propostas.
 

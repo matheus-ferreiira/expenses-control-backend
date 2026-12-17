@@ -298,6 +298,72 @@ class CalendarRecurrenceTest extends TestCase
         }
     }
 
+    public function test_weekly_series_starts_on_the_first_chosen_weekday(): void
+    {
+        $user = $this->user();
+
+        // Nov 3 is a Tuesday; the series is Monday and Wednesday, so it starts on Wednesday.
+        $this->actingAs($user, 'sanctum')->postJson('/api/v1/calendar', [
+            'title' => 'Natação',
+            'start_date' => '2026-11-04T01:00:00Z', // Tuesday 22:00 in Brasília
+            'end_date' => '2026-11-04T02:00:00Z',
+            'recurrence_rule' => 'FREQ=WEEKLY;BYDAY=MO,WE',
+        ])->assertCreated();
+        $this->actingAs($user, 'sanctum')->postJson('/api/v1/calendar', [
+            'title' => 'Feira',
+            'start_date' => '2026-11-03',
+            'end_date' => '2026-11-03',
+            'is_all_day' => true,
+            'recurrence_rule' => 'FREQ=WEEKLY;BYDAY=SA',
+        ])->assertCreated();
+
+        $items = collect($this->list($user, '2026-11-01', '2026-11-12'));
+        $this->assertSame(['2026-11-04', '2026-11-09', '2026-11-11'], $items->where('title', 'Natação')->pluck('occurrence_date')->all());
+        $this->assertSame('22:00', CarbonImmutable::parse($items->where('title', 'Natação')->first()['start_date'])->setTimezone(self::TZ)->format('H:i'));
+        $this->assertSame(['2026-11-07'], $items->where('title', 'Feira')->pluck('start_day')->all());
+    }
+
+    public function test_changing_the_weekdays_from_a_later_occurrence_keeps_the_series_on_its_days(): void
+    {
+        $user = $this->user();
+        $series = $this->series($user, '2026-11-02 08:00', '2026-11-02 09:00', 'FREQ=WEEKLY;BYDAY=MO,WE');
+
+        // Seen on Wednesday Nov 11; from now on only on Wednesdays.
+        $this->actingAs($user, 'sanctum')->putJson("/api/v1/calendar/{$series->id}", [
+            'scope' => 'series',
+            'occurrence_date' => '2026-11-11',
+            'start_date' => '2026-11-11T11:00:00Z',
+            'end_date' => '2026-11-11T12:00:00Z',
+            'recurrence_rule' => 'FREQ=WEEKLY;BYDAY=WE',
+        ])->assertOk();
+
+        $items = $this->list($user, '2026-11-01', '2026-11-20');
+        $this->assertSame(['2026-11-04', '2026-11-11', '2026-11-18'], array_column($items, 'occurrence_date'));
+    }
+
+    public function test_turning_the_repetition_off_keeps_the_seen_day_and_forgets_removed_days(): void
+    {
+        $user = $this->user();
+        $series = $this->series($user, '2026-11-03 19:00', '2026-11-03 20:00', 'FREQ=WEEKLY;BYDAY=TU', ['location' => 'Academia']);
+        $this->actingAs($user, 'sanctum')
+            ->deleteJson("/api/v1/calendar/{$series->id}?scope=occurrence&occurrence_date=2026-11-10")->assertNoContent();
+
+        $this->actingAs($user, 'sanctum')->putJson("/api/v1/calendar/{$series->id}", [
+            'scope' => 'series',
+            'occurrence_date' => '2026-11-17',
+            'start_date' => '2026-11-17T22:00:00Z',
+            'end_date' => '2026-11-17T23:00:00Z',
+            'location' => null,
+            'recurrence_rule' => null,
+        ])->assertOk();
+
+        $items = $this->list($user, '2026-11-01', '2026-11-30');
+        $this->assertSame(['2026-11-17'], array_column($items, 'start_day'));
+        $this->assertFalse($items[0]['is_recurring']);
+        $this->assertNull($items[0]['location']);
+        $this->assertNull($series->fresh()->metadata);
+    }
+
     public function test_deleting_the_series_removes_every_occurrence_and_edited_copies(): void
     {
         $user = $this->user();

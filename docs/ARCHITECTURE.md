@@ -36,7 +36,7 @@ app/Domains/
 ├── BankSync/       Conexão bancária (Pluggy/MeuPluggy): cópia de contas e transações do banco
 ├── Tasks/          Tarefas, listas, tags, subtarefas, recorrência
 ├── Habits/         Tracking de hábitos
-├── Calendar/       Eventos e agenda
+├── Calendar/       Eventos e agenda (repetições em CalendarOccurrences)
 ├── Notes/          Notas
 ├── Bookmarks/      Coleções de links
 ├── Prices/         Histórico de preços e patrimônio
@@ -381,6 +381,16 @@ Configurado em `bootstrap/app.php`:
 - Criar `app/Domains/Notifications/`
 - Jobs em `app/Jobs/`
 - Queue driver: `database` (já configurado)
+
+### Agenda: séries e ocorrências
+- Um evento que se repete é uma linha com `recurrence_rule` (`DTOs/RecurrenceRule`, o subconjunto aceito de RRULE).
+- `CalendarOccurrences::between($user, $de, $até)` é a única expansão: listagem, Hoje, lembretes e assistente usam
+  essa função. Ela calcula no fuso do usuário e devolve `startDay`/`endDay` locais. Nunca consultar
+  `CalendarEvent` por período direto: as repetições ficariam de fora.
+- "Só este dia" não tem tabela: a data entra em `metadata.excluded_dates` da série e o dia mudado vira um evento
+  próprio com `metadata.detached_from`.
+- Evento de dia inteiro é uma data, gravada à meia-noite UTC; converter esse valor para o fuso mostra o dia anterior
+  (use `CalendarOccurrences::allDayDate`).
 
 ### Adicionando Google Calendar (Futuro)
 - `CalendarEvent.source` enum já tem case `Google`

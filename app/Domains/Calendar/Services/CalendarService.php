@@ -5,6 +5,7 @@ namespace App\Domains\Calendar\Services;
 use App\Domains\Calendar\Actions\CreateEventAction;
 use App\Domains\Calendar\DTOs\CalendarEventDTO;
 use App\Domains\Calendar\DTOs\CalendarOccurrence;
+use App\Domains\Calendar\DTOs\RecurrenceRule;
 use App\Domains\Calendar\Models\CalendarEvent;
 use App\Domains\Finance\Services\UserClock;
 use App\Models\User;
@@ -36,13 +37,21 @@ final class CalendarService
 
     public function create(User $user, CalendarEventDTO $dto): CalendarEvent
     {
-        return $this->createEvent->execute($user, $this->normalizeDates($dto, UserClock::timezone($user)));
+        $timezone = UserClock::timezone($user);
+
+        return $this->createEvent->execute($user, $this->alignToRule($this->normalizeDates($dto, $timezone), $timezone));
     }
 
     public function update(CalendarEvent $event, CalendarEventDTO $dto): CalendarEvent
     {
-        $dto = $this->normalizeDates($dto, UserClock::timezone($event->user_id));
-        $event->update($this->attributes($dto));
+        $timezone = UserClock::timezone($event->user_id);
+        $dto = $this->alignToRule($this->normalizeDates($dto, $timezone), $timezone);
+        $attributes = $this->attributes($dto);
+        // Days removed from a series mean nothing once it stops repeating (or comes back with a new rule).
+        if ($dto->recurrenceRule === null && isset($event->metadata['excluded_dates'])) {
+            $attributes['metadata'] = collect($event->metadata)->except('excluded_dates')->all() ?: null;
+        }
+        $event->update($attributes);
 
         return $event;
     }
@@ -76,7 +85,7 @@ final class CalendarService
             $dto = $dto->withDates($start->format('Y-m-d H:i:s'), $end->format('Y-m-d H:i:s'));
         }
 
-        $attributes = $this->attributes($dto);
+        $attributes = $this->attributes($this->alignToRule($dto, $timezone));
         $excluded = CalendarOccurrences::excludedDates($event);
         if ($shift !== 0 && $excluded !== []) {
             $attributes['metadata'] = array_merge($event->metadata ?? [], [
@@ -179,6 +188,31 @@ final class CalendarService
         }
 
         return $dto->withDates($start->utc()->format('Y-m-d H:i:s'), $end->utc()->format('Y-m-d H:i:s'));
+    }
+
+    /**
+     * A weekly series on chosen weekdays starts on the first of them: "toda segunda e quarta" created
+     * on a Tuesday starts on Wednesday, instead of showing that one extra Tuesday.
+     * Expects dates already normalized (UTC instants, or plain dates for all-day events).
+     */
+    private function alignToRule(CalendarEventDTO $dto, string $timezone): CalendarEventDTO
+    {
+        $byDay = RecurrenceRule::tryParse($dto->recurrenceRule)?->byDay ?? [];
+        if ($byDay === []) {
+            return $dto;
+        }
+        $zone = $dto->isAllDay ? 'UTC' : $timezone;
+        $start = CarbonImmutable::parse($dto->startDate, 'UTC')->setTimezone($zone);
+        $end = CarbonImmutable::parse($dto->endDate, 'UTC')->setTimezone($zone);
+        $days = 0;
+        while (! in_array($start->addDays($days)->dayOfWeekIso, $byDay, true)) {
+            $days++;
+        }
+
+        return $days === 0 ? $dto : $dto->withDates(
+            $start->addDays($days)->utc()->format('Y-m-d H:i:s'),
+            $end->addDays($days)->utc()->format('Y-m-d H:i:s'),
+        );
     }
 
     private function attributes(CalendarEventDTO $dto): array

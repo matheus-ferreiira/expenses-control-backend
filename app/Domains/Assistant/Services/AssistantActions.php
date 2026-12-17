@@ -4,6 +4,7 @@ namespace App\Domains\Assistant\Services;
 
 use App\Domains\Calendar\DTOs\CalendarEventDTO;
 use App\Domains\Calendar\Models\CalendarEvent;
+use App\Domains\Calendar\Services\CalendarOccurrences;
 use App\Domains\Calendar\Services\CalendarService;
 use App\Domains\Finance\Services\UserClock;
 use App\Domains\Habits\DTOs\HabitDTO;
@@ -69,6 +70,10 @@ final class AssistantActions
         } elseif ($entity === 'habit') {
             $data['frequency_type'] = $model->frequency_type->value;
             $data['start_date'] = $model->start_date?->format('Y-m-d');
+        } elseif ($model->is_all_day) {
+            // Stored as plain dates: converting them would show the day before in Brasília.
+            $data['start_date'] = CalendarOccurrences::allDayDate($model->start_date, $timezone).'T00:00';
+            $data['end_date'] = CalendarOccurrences::allDayDate($model->end_date, $timezone).'T23:59';
         } else {
             $data['start_date'] = $model->start_date->copy()->setTimezone($timezone)->format('Y-m-d\TH:i');
             $data['end_date'] = $model->end_date->copy()->setTimezone($timezone)->format('Y-m-d\TH:i');
@@ -111,6 +116,10 @@ final class AssistantActions
                 $model = self::MODELS[$entity]::where('user_id', $user->id)->find($id);
                 if (! $model || ! $this->claim($seen, $entity.':'.$id, $operation, $data['completed_date'] ?? null)) {
                     throw ValidationException::withMessages(['actions' => 'O plano contém um registro indisponível ou repetido. Peça um novo plano.']);
+                }
+                // The assistant has no "só este dia": a change here would reach every repetition.
+                if ($entity === 'event' && CalendarOccurrences::isRecurring($model)) {
+                    throw ValidationException::withMessages(['actions' => 'O plano muda um evento que se repete. Altere esse evento pela Agenda.']);
                 }
                 if ($operation === 'complete' && $model->status === TaskStatus::Completed) {
                     throw ValidationException::withMessages(['actions' => 'O plano conclui uma tarefa que já está concluída.']);
