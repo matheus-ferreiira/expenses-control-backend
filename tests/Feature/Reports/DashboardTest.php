@@ -216,7 +216,32 @@ class DashboardTest extends TestCase
         $this->assertCount(2, $habits);
         $this->assertTrue($habits[$read->id]['done_today']);
         $this->assertFalse($habits[$walk->id]['done_today']);
+        $this->assertSame(1, $habits[$read->id]['current_streak']);
+        $this->assertSame('day', $habits[$read->id]['streak_unit']);
         $this->assertSame(1, $this->dashboard($on)['habits']['done']);
+    }
+
+    public function test_a_hidden_module_does_not_show_up(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-11-19 15:00:00', 'UTC')); // 12:00 in São Paulo
+        $fill = function (User $user): void {
+            $this->task($user, '2026-11-18', ['title' => 'Atrasada']);
+            $this->task($user, '2026-11-19 16:00:00', ['title' => 'Reunião']);
+            CalendarEvent::factory()->create(['user_id' => $user->id, 'title' => 'Jantar', 'start_date' => '2026-11-19 22:00:00', 'end_date' => '2026-11-19 23:00:00']);
+        };
+        $noTasks = $this->user(['settings' => ['modules' => ['tasks' => false]]]);
+        $noCalendar = $this->user(['settings' => ['modules' => ['calendar' => false]]]);
+        $fill($noTasks);
+        $fill($noCalendar);
+
+        $data = $this->dashboard($noTasks);
+        $this->assertSame(0, $data['tasks']['counts']['overdue']);
+        $this->assertSame(['Jantar'], array_column($data['agenda']['items'], 'title'));
+
+        $data = $this->dashboard($noCalendar);
+        $this->assertSame(1, $data['tasks']['counts']['overdue']);
+        $this->assertSame(['Reunião'], array_column($data['agenda']['items'], 'title'));
+        $this->assertSame(0, $data['agenda']['events_count']);
     }
 
     public function test_nothing_from_another_user_shows_up(): void

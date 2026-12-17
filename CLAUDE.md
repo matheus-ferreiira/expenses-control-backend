@@ -50,7 +50,7 @@ prontos (totais, saldos, categorias) como a Visão Geral consome: a tela não so
 - `.env` = `.env.local` → MySQL local. Produção **só** via `.env.production` / `--env=production`.
 - Testes nunca tocam produção: `phpunit.xml` fixa `DB_HOST=127.0.0.1` e `tests/TestCase.php` recusa
   qualquer host não local antes do `RefreshDatabase`.
-- Caminho de teste preferido nesta máquina: suíte `phpunit.recovery.xml` com banco `vaultos_recovery_*`
+- Caminho de teste preferido nesta máquina: suíte `phpunit.recovery.xml` (todas as pastas de teste) com banco `vaultos_recovery_*`
   (`RECOVERY_DATABASE`, `RECOVERY_LOCAL_PASSWORD`; o bootstrap força 127.0.0.1 e não lê `.env`).
 - Alteração de dados de produção só com autorização explícita do usuário e backup verificado antes.
 
@@ -69,7 +69,7 @@ app/
 │   ├── Bookmarks/   coleções e links
 │   ├── Prices/      categorias, lojas, produtos, registros de preço, compras, vendas, patrimônio
 │   ├── Purchases/   itens de compra e sessões de compra (shopping)
-│   ├── Reports/     dashboard e produtividade
+│   ├── Reports/     Hoje (DashboardService) e produtividade
 │   └── Shared/      DTOs compartilhados
 ├── Console/Commands/  rotinas agendadas, release-migrate, recuperação financeira
 ├── Models/User.php    UUID + SoftDeletes + locale/timezone/settings

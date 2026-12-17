@@ -41,7 +41,7 @@ app/Domains/
 ├── Bookmarks/      Coleções de links
 ├── Prices/         Histórico de preços e patrimônio
 ├── Purchases/      Itens e sessões de compra
-├── Reports/        Dashboard e relatórios de produtividade
+├── Reports/        Hoje (DashboardService, só lê os serviços dos outros domínios) e relatórios de produtividade
 └── Shared/         Código compartilhado entre domínios
 ```
 

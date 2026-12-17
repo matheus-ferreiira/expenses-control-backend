@@ -14,7 +14,6 @@ use App\Domains\Finance\Services\FinancialEffects;
 use App\Domains\Finance\Services\UserClock;
 use App\Domains\Habits\Models\Habit;
 use App\Domains\Habits\Services\HabitService;
-use App\Domains\Habits\Services\HabitStreakService;
 use App\Domains\Tasks\Enums\RecurrenceType;
 use App\Domains\Tasks\Enums\TaskStatus;
 use App\Domains\Tasks\Models\Task;
@@ -39,7 +38,6 @@ final class DashboardService
         private readonly BankAccountService $accounts,
         private readonly FinanceReportService $reports,
         private readonly HabitService $habits,
-        private readonly HabitStreakService $streaks,
     ) {}
 
     public function getDashboard(User $user): array
@@ -67,19 +65,20 @@ final class DashboardService
             'bills' => $this->bills($user, $today),
             'finance' => $this->finance($user, $dayStart),
             'bank_review' => $this->bankReview($user),
-            'habits' => $this->habitsEnabled($user) ? $this->habitsToday($user, $today) : null,
+            'habits' => $this->moduleEnabled($user, 'habits', false) ? $this->habitsToday($user) : null,
         ];
     }
 
     /**
      * Overdue = still open and due before today. Today = due today (done ones included, so a ticked
-     * task stays visible as done), split by whether it has a time.
+     * task stays visible as done), split by whether it has a time. Nothing while Tarefas is hidden.
      *
      * @return array{payload: array, timed: Collection<int, Task>}
      */
     private function tasks(User $user, string $today): array
     {
-        $base = Task::forUser($user->id)->notArchived()->whereNotNull('due_date');
+        $base = Task::forUser($user->id)->notArchived()->whereNotNull('due_date')
+            ->when(! $this->moduleEnabled($user, 'tasks', true), fn ($query) => $query->whereRaw('1 = 0'));
 
         $overdue = (clone $base)->pending()->whereDate('due_date', '<', $today);
         $overdueCount = (clone $overdue)->count();
@@ -144,7 +143,9 @@ final class DashboardService
     {
         $timezone = $dayStart->getTimezone();
         $today = $dayStart->toDateString();
-        $occurrences = $this->occurrencesBetween($user, $dayStart, $dayEnd);
+        $occurrences = $this->moduleEnabled($user, 'calendar', true)
+            ? $this->occurrencesBetween($user, $dayStart, $dayEnd)
+            : collect();
 
         $items = [];
         foreach ($occurrences as $occurrence) {
@@ -341,22 +342,33 @@ final class DashboardService
         ];
     }
 
-    /** Modules are switched in settings.modules; Hábitos stays hidden until the user turns it on. */
-    private function habitsEnabled(User $user): bool
+    /**
+     * Modules are switched in settings.modules; without a choice the default applies (the same ones as
+     * the frontend's constants/modules.ts). A hidden module does not show up on Hoje either.
+     */
+    private function moduleEnabled(User $user, string $module, bool $default): bool
     {
-        return ($user->settings['modules']['habits'] ?? false) === true;
+        $choice = $user->settings['modules'][$module] ?? null;
+
+        return is_bool($choice) ? $choice : $default;
     }
 
-    private function habitsToday(User $user, string $today): array
+    private function habitsToday(User $user): array
     {
-        $items = $this->habits->getTodayHabits($user)->map(fn (Habit $habit) => [
-            'id' => $habit->id,
-            'name' => $habit->name,
-            'color' => $habit->color,
-            'icon' => $habit->icon,
-            'done_today' => $habit->logs->contains(fn ($log) => $log->completed_date?->toDateString() === $today),
-            'current_streak' => $this->streaks->getCurrentStreak($habit),
-        ])->values();
+        $items = $this->habits->getTodayHabits($user)->map(function (Habit $habit) {
+            $progress = $habit->scheduleProgress();
+
+            return [
+                'id' => $habit->id,
+                'name' => $habit->name,
+                'color' => $habit->color,
+                'icon' => $habit->icon,
+                'done_today' => $progress['done_today'],
+                'current_streak' => $progress['current_streak'],
+                // day, week or month: what the streak counts, by the habit's schedule
+                'streak_unit' => $progress['streak_unit'],
+            ];
+        })->values();
 
         return [
             'items' => $items->all(),

@@ -169,47 +169,44 @@ Redefinir senha com token do e-mail.
 ## Dashboard
 
 ### GET /dashboard 🔒
-Dados consolidados para a tela inicial.
+Tudo o que a tela **Hoje** mostra, pronto e calculado no fuso do usuário (`UserClock`). Valores em centavos, vindos
+dos serviços de Finanças. Módulos ocultos em `settings.modules` não aparecem: sem `tasks`, as listas vêm vazias; sem
+`calendar`, a agenda não traz eventos; `habits` é `null` até o usuário ligar o módulo.
 
-**Response 200:**
+**Response 200** (`data`):
 ```json
 {
-  "success": true,
-  "data": {
-    "tasks": {
-      "pending_count": 5,
-      "due_today_count": 2,
-      "overdue_count": 1,
-      "due_today": [...]
-    },
-    "habits": {
-      "total": 6,
-      "completed_today": 4,
-      "pending_today": 2,
-      "completion_rate_today": 66.7
-    },
-    "finance": {
-      "total_balance": 5420.50,
-      "reserve_balance": 500.00,
-      "month_reserved": 500.00,
-      "month_income": 8000.00,
-      "month_expenses": 3200.00,
-      "month_balance": 4800.00,
-      "month": 5,
-      "year": 2026
-    },
-    "goals": {
-      "active_count": 3,
-      "near_deadline": 1,
-      "recent": [...]
-    },
-    "calendar": {
-      "upcoming_events": [...],
-      "today_events_count": 2
-    }
-  }
+  "date": { "today": "2026-12-17", "tomorrow": "2026-12-18", "weekday": 4, "weekday_name": "quinta-feira", "now": "15:21", "timezone": "America/Sao_Paulo" },
+  "tasks": {
+    "overdue": [{ "id": "…", "title": "Renovar a CNH", "priority": "high", "status": "pending", "is_done": false, "due_date": "2026-12-16", "due_time": "10:00", "is_recurring": false }],
+    "today_with_time": [],
+    "today_without_time": [],
+    "counts": { "overdue": 1, "today": 4, "today_done": 1, "today_open": 3 }
+  },
+  "agenda": {
+    "items": [{ "type": "event", "id": "{série}:2026-12-17", "event_id": "{série}", "title": "Inglês", "time": "22:00", "end_time": "23:00", "all_day": false, "started_before": false, "is_done": false, "color": "green", "location": null, "priority": null, "starts_at": "2026-12-17T22:00:00-03:00", "ends_at": "2026-12-17T23:00:00-03:00" }],
+    "next": { "…": "o item acima", "in_progress": false },
+    "events_count": 1
+  },
+  "bills": {
+    "until": "2026-12-24",
+    "items": [{ "kind": "card_statement", "id": "{cartão}:2026-12", "title": "Fatura Nubank", "due_on": "2026-12-20", "days_until": 3, "overdue": false, "amount_cents": 20000, "account_name": null, "card_id": "…", "cycle": "2026-12" }],
+    "count": 1, "total_cents": 20000, "overdue_count": 0
+  },
+  "finance": { "available_cents": 110193, "reserve_cents": 100000, "month": { "year": 2026, "month": 12, "income_cents": 0, "expenses_cents": 139305, "leftover_cents": -139305, "reserved_cents": 0 } },
+  "bank_review": { "to_review_count": 3, "connections_count": 2, "last_updated_at": "2026-12-17T11:00:00+00:00" },
+  "habits": { "items": [{ "id": "…", "name": "Ler", "color": "#34d399", "icon": null, "done_today": true, "current_streak": 3, "streak_unit": "day" }], "total": 1, "done": 1 }
 }
 ```
+
+- `tasks.overdue`: em aberto com data antes de hoje, até 20 (a mais recente primeiro); `counts.overdue` conta todas.
+  As de hoje incluem as concluídas, no fim da lista.
+- `agenda.items`: eventos de hoje (cada repetição de uma série tem id `{série}:{data}`) e tarefas com horário, por
+  hora; os de dia todo vêm primeiro. `next` é o evento em andamento ou o próximo item de hoje (`null` se não há).
+- `bills`: previsões de despesa em conta (`forecast`) e faturas (`card_statement`) que vencem em até 7 dias, mais as
+  vencidas. Compras no cartão não entram uma a uma: são pagas pela fatura.
+- `finance.available_cents` é o "Nas contas" da Visão Geral (reservas à parte).
+- `habits.items`: só os de hoje; `streak_unit` (`day`, `week`, `month`) diz o que a sequência conta.
 
 ---
 
