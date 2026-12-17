@@ -25,7 +25,8 @@ class SubtaskController extends Controller
             'position' => $data['position'] ?? $task->subtasks()->count() + 1,
         ]);
 
-        return $this->created(new SubtaskResource($subtask));
+        // refresh: is_completed vem do padrão da tabela (sem ele, a resposta dizia null)
+        return $this->created(new SubtaskResource($subtask->refresh()));
     }
 
     public function update(Request $request, Task $task, Subtask $subtask): JsonResponse

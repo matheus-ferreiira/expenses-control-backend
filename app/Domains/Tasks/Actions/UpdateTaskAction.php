@@ -43,6 +43,10 @@ final class UpdateTaskAction
                 ...$this->dueAttributes($task, $dto, $has),
             ]);
 
+            if ($has('recurrence_type') || $has('recurrence_config')) {
+                $this->applyRuleToSeries($task);
+            }
+
             if ($dto->labelIds !== null) {
                 $task->labels()->sync($dto->labelIds);
             }
@@ -86,6 +90,21 @@ final class UpdateTaskAction
             'due_date' => Carbon::parse($date.($time !== null ? ' '.$time : '')),
             'has_due_time' => $time !== null,
         ];
+    }
+
+    /**
+     * A regra é da rotina, não de um dia: muda em todas as ocorrências. Sem isso, parar de repetir numa
+     * atrasada não parava nada, porque a de hoje continuava gerando as próximas.
+     */
+    private function applyRuleToSeries(Task $task): void
+    {
+        Task::withTrashed()
+            ->inSeriesOf($task)
+            ->whereKeyNot($task->getKey())
+            ->update([
+                'recurrence_type' => $task->recurrence_type?->value ?? RecurrenceType::None->value,
+                'recurrence_config' => $task->recurrence_config !== null ? json_encode($task->recurrence_config) : null,
+            ]);
     }
 
     private function applyStatus(Task $task, ?TaskStatus $status): void

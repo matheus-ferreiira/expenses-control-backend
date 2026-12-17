@@ -279,6 +279,17 @@ class TaskUpdateFieldsTest extends TestCase
         $this->updateTask($user, $task, ['estimated_minutes' => 0])->assertUnprocessable();
     }
 
+    public function test_new_subtask_comes_back_as_not_done(): void
+    {
+        $user = User::factory()->create();
+        $task = Task::factory()->create(['user_id' => $user->id]);
+
+        $this->actingAs($user, 'sanctum')
+            ->postJson("/api/v1/tasks/{$task->id}/subtasks", ['title' => 'Conferir'])
+            ->assertCreated()
+            ->assertJsonPath('data.is_completed', false);
+    }
+
     public function test_user_cannot_edit_another_users_task(): void
     {
         $user = User::factory()->create();

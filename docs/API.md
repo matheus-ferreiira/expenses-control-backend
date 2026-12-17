@@ -36,7 +36,7 @@ Base URL local: `http://localhost:8001/api/v1` · produção: `https://vault-api
 |---|---|
 | Auth | `POST auth/register` (fechado: 403) · `POST auth/login` · `POST auth/forgot-password` · `POST auth/reset-password` (throttle 10/min) · `GET auth/google/redirect` · `GET auth/google/callback` · 🔒 `POST auth/logout` · `POST auth/logout-all` · `GET auth/me` · `PATCH auth/profile` · `PATCH auth/password` · `PATCH auth/settings` |
 | Dashboard 🔒 | `GET dashboard` |
-| Tarefas 🔒 | `tasks` (CRUD) · `POST tasks/reorder` · `PATCH tasks/{id}/complete\|archive\|unarchive` · `GET tasks/{id}/recurrence-history` · `tasks/{id}/subtasks` · `task-labels` · `task-lists` · `task-tags` |
+| Tarefas 🔒 | `tasks` (CRUD) · `POST tasks/reorder` · `PATCH tasks/{id}/complete\|reopen\|archive\|unarchive` · `GET tasks/{id}/recurrence-history` · `tasks/{id}/subtasks` · `task-labels` · `task-lists` · `task-tags` |
 | Hábitos 🔒 | `habits` (CRUD) · `GET habits/today` · `PATCH habits/{id}/archive\|unarchive` · `POST\|DELETE habits/{id}/log` · `GET habits/{id}/stats` · `GET habits/{id}/heatmap` |
 | Finanças 🔒 | ver seção **Finance** |
 | Agenda 🔒 | `calendar` (CRUD) · `GET calendar/upcoming` |
@@ -212,21 +212,27 @@ dos serviços de Finanças. Módulos ocultos em `settings.modules` não aparecem
 
 ## Tasks
 
+"Hoje", "atrasada" e "próxima" são sempre do dia do usuário (fuso do perfil), nunca do UTC do servidor. Uma tarefa de
+hoje, com ou sem horário, só fica atrasada amanhã.
+
 ### GET /tasks 🔒
-Lista paginada de tarefas.
+Lista paginada. No primeiro acesso do dia, também cria a ocorrência de hoje das rotinas que ficaram para trás.
 
 **Query Params:**
 | Param | Tipo | Descrição |
 |-------|------|-----------|
-| `status` | string | `pending`, `in_progress`, `done`, `cancelled` |
-| `priority` | string | `low`, `medium`, `high`, `urgent` |
-| `label_id` | uuid | Filtrar por label |
+| `status` | string | `pending`, `in_progress`, `completed`, `cancelled` |
+| `open` | boolean | `1` = só em aberto (pendente + em andamento) |
+| `period` | string | `today`, `upcoming` (depois de hoje), `overdue`, `no_date` |
+| `priority` | string | `low`, `normal`, `high`, `urgent` |
+| `list_id` | uuid | Filtrar por lista |
+| `label_id`, `tag_id` | uuid | Filtrar por label ou tag (a interface não usa mais) |
 | `search` | string | Busca por título |
 | `due_date` | date | Filtrar por data |
 | `archived` | boolean | Listar arquivadas |
-| `sort_by` | string | `position`, `due_date`, `created_at`, `priority` |
+| `sort_by` | string | `position` (padrão), `due_date`, `created_at`, `priority`, `title`, `completed_at` |
 | `sort_direction` | string | `asc`, `desc` |
-| `per_page` | integer | Default: 15, Max: 100 |
+| `per_page`, `page` | integer | Padrão: 15 por página; máximo: 500 |
 
 **Response 200** com paginação:
 ```json
@@ -235,18 +241,26 @@ Lista paginada de tarefas.
   "data": [
     {
       "id": "uuid",
-      "title": "Estudar Laravel",
+      "parent_task_id": null,
+      "title": "Enviar relatório",
       "description": null,
       "priority": "high",
       "status": "pending",
-      "due_date": "2026-05-15T00:00:00Z",
+      "due_date": "2026-12-17",
+      "due_time": "15:30",
       "completed_at": null,
-      "recurrence_type": "none",
-      "position": 1,
+      "recurrence_type": "weekly",
+      "recurrence_config": { "days_of_week": [1, 3] },
+      "next_occurrence_date": null,
+      "order": 1,
       "is_archived": false,
-      "labels": [{ "id": "uuid", "name": "Trabalho", "color": "#3B82F6" }],
-      "subtasks": [],
-      "subtasks_count": 0,
+      "task_list_id": "uuid",
+      "task_list": { "id": "uuid", "name": "Trabalho" },
+      "estimated_minutes": 45,
+      "labels": [],
+      "tags": [],
+      "subtasks": [{ "id": "uuid", "title": "Conferir os totais", "is_completed": false, "completed_at": null, "position": 1 }],
+      "subtasks_count": 1,
       "completed_subtasks_count": 0
     }
   ],
@@ -254,46 +268,87 @@ Lista paginada de tarefas.
 }
 ```
 
+`parent_task_id` aponta para a primeira ocorrência da rotina: tarefas com a mesma raiz são da mesma série.
+
 ---
 
 ### POST /tasks 🔒
-Criar nova tarefa.
+Só `title` é obrigatório.
 
-**Body:**
 ```json
 {
-  "title": "Estudar Laravel",
-  "description": "Capítulo 5 do livro",
+  "title": "Enviar relatório",
+  "description": "Com o gráfico novo",
   "priority": "high",
-  "status": "pending",
-  "due_date": "2026-05-15",
-  "recurrence_type": "none",
-  "label_ids": ["uuid1", "uuid2"]
+  "due_date": "2026-12-17",
+  "due_time": "15:30",
+  "task_list_id": "uuid",
+  "estimated_minutes": 45,
+  "recurrence_type": "weekly",
+  "recurrence_config": { "days_of_week": [1, 3] }
 }
 ```
 
-**Valores de `priority`:** `low` · `medium` · `high` · `urgent`
-**Valores de `status`:** `pending` · `in_progress` · `done` · `cancelled`
-**Valores de `recurrence_type`:** `none` · `daily` · `weekly` · `monthly` · `yearly` · `weekdays` · `custom`
+`recurrence_type`: `none` · `daily` · `weekdays` · `weekly` · `monthly` · `yearly` · `custom`.
+`recurrence_config`: `days_of_week` (0 = domingo … 6 = sábado) no semanal; `interval` + `interval_unit`
+(`days`, `weeks`, `months`, `years`) no personalizado.
+
+Horário e repetição precisam de data: sem `due_date`, a resposta é 422.
+
+---
+
+### PUT /tasks/{id} 🔒
+Muda só o que vier no corpo. `null` **limpa** o campo: `description`, `due_date` (leva o horário junto), `due_time`,
+`task_list_id`, `estimated_minutes`, `recurrence_config`. Campo ausente fica como está.
+
+- Mudar só a data mantém o horário, e mudar só o horário mantém a data.
+- Tarefa que se repete não pode ficar sem data (422), a menos que pare de repetir no mesmo pedido.
+- **A regra de repetição é da rotina:** `recurrence_type`/`recurrence_config` mudam em todas as ocorrências da série.
+  Os outros campos mudam só nesta, e as próximas copiam a última.
+- `status: completed` faz o mesmo que `/complete`; sair de `completed`, o mesmo que `/reopen`.
 
 ---
 
 ### PATCH /tasks/{id}/complete 🔒
-Marcar tarefa como concluída (atualiza status e completed_at).
+Conclui: grava `completed_at`, fecha as subtarefas em aberto e cria a próxima ocorrência da rotina (nunca no passado nem
+repetida). Concluir de novo não muda a data da conclusão.
+
+### PATCH /tasks/{id}/reopen 🔒
+Volta para `pending` e limpa `completed_at`. As subtarefas ficam como estão, menos as de `subtask_ids` (opcional), que
+reabrem junto: é o que o "Desfazer" manda.
+
+---
+
+### DELETE /tasks/{id} 🔒
+**Query:** `scope` = `occurrence` (padrão) ou `series`.
+
+- `occurrence`: tira só esta. Numa rotina, é pular o dia: a próxima continua vindo.
+- `series`: encerra a rotina. Para de repetir e exclui o que está em aberto; as concluídas ficam.
+
+---
+
+### GET /tasks/{id}/recurrence-history 🔒
+```json
+{ "total_count": 10, "completed_count": 8, "completion_rate": 80, "current_streak": 3,
+  "recent_completions": [{ "id": "uuid", "completed_at": "…", "due_date": "2026-12-16" }] }
+```
+Conta as concluídas e os dias que passaram sem fazer. A de hoje em aberto e a próxima não contam; as excluídas são dias
+pulados de propósito. `current_streak` = últimas seguidas sem falhar.
 
 ---
 
 ### POST /tasks/reorder 🔒
-Reordenar tarefas (drag & drop).
-
 **Body:** `{ "ids": ["uuid1", "uuid2", "uuid3"] }`
 
----
+### Subtarefas 🔒
+`POST /tasks/{id}/subtasks` (`title`, `position` opcional) · `PUT /tasks/{id}/subtasks/{subtask}` (`title`,
+`is_completed`) · `DELETE /tasks/{id}/subtasks/{subtask}`
 
-### POST /tasks/{id}/subtasks 🔒
-Adicionar subtarefa.
+### Listas 🔒
+`GET|POST /task-lists` · `PUT|DELETE /task-lists/{id}` (`name`, `color`, `icon`, `position`, `is_default`). É o jeito de
+agrupar tarefas na interface. Excluir uma lista não exclui tarefas: elas ficam sem lista.
 
-**Body:** `{ "title": "Subtarefa 1", "position": 1 }`
+`/task-labels` e `/task-tags` continuam disponíveis, mas a interface não os usa mais.
 
 ---
 

@@ -110,6 +110,16 @@ DomainName/
 - **Datas "hoje"** sempre pelo fuso do usuário (`UserClock`), nunca `now()` cru.
 - Consultas financeiras não escrevem dados; a manutenção fica nos comandos agendados.
 
+### Domínio Tasks — regras que importam
+
+- Concluir passa sempre por `CompleteTaskAction` (grava `completed_at`, fecha subtarefas, gera a próxima da rotina) e
+  reabrir por `ReopenTaskAction`, inclusive quando o status vem no PUT ou do assistente.
+- Rotina = série de tarefas com a mesma raiz (`parent_task_id`), lida por `Task::inSeriesOf`. A regra de repetição vale
+  para a série inteira (`UpdateTaskAction`); excluir uma ocorrência é pular o dia, e `scope=series` encerra a rotina
+  (`DeleteTaskAction`).
+- `null` no PUT limpa o campo; campo ausente fica como está (`TaskDTO::$provided`).
+- A interface agrupa só por **listas**. Labels e tags seguem na API, sem tela.
+
 ## Padrões Obrigatórios
 
 ### Response Envelope

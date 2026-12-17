@@ -8,6 +8,7 @@ use App\Domains\Tasks\Actions\CompleteTaskAction;
 use App\Domains\Tasks\Actions\CreateTaskAction;
 use App\Domains\Tasks\Actions\CreateTaskListAction;
 use App\Domains\Tasks\Actions\CreateTaskTagAction;
+use App\Domains\Tasks\Actions\DeleteTaskAction;
 use App\Domains\Tasks\Actions\ReopenTaskAction;
 use App\Domains\Tasks\Actions\ReorderTasksAction;
 use App\Domains\Tasks\Actions\RollRecurringTaskOccurrencesAction;
@@ -17,6 +18,7 @@ use App\Domains\Tasks\Actions\UpdateTaskTagAction;
 use App\Domains\Tasks\DTOs\TaskDTO;
 use App\Domains\Tasks\DTOs\TaskListDTO;
 use App\Domains\Tasks\DTOs\TaskTagDTO;
+use App\Domains\Tasks\Enums\TaskStatus;
 use App\Domains\Tasks\Models\Task;
 use App\Domains\Tasks\Models\TaskLabel;
 use App\Domains\Tasks\Models\TaskList;
@@ -25,6 +27,7 @@ use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 final class TaskService
 {
@@ -40,6 +43,7 @@ final class TaskService
         private readonly UpdateTaskTagAction $updateTaskTag,
         private readonly RollRecurringTaskOccurrencesAction $rollRecurrences,
         private readonly ReopenTaskAction $reopenTask,
+        private readonly DeleteTaskAction $deleteTask,
     ) {}
 
     public function list(User $user, array $filters = []): LengthAwarePaginator
@@ -142,9 +146,10 @@ final class TaskService
         return $this->completeTask->execute($task);
     }
 
-    public function reopen(Task $task): Task
+    /** @param  string[]  $subtaskIds  subtarefas que reabrem junto ("Desfazer") */
+    public function reopen(Task $task, array $subtaskIds = []): Task
     {
-        return $this->reopenTask->execute($task);
+        return $this->reopenTask->execute($task, subtaskIds: $subtaskIds);
     }
 
     public function archive(Task $task, bool $archive = true): Task
@@ -152,9 +157,43 @@ final class TaskService
         return $this->archiveTask->execute($task, $archive);
     }
 
-    public function delete(Task $task): void
+    /** `$series`: acaba com a rotina inteira, não só com esta ocorrência. */
+    public function delete(Task $task, bool $series = false): void
     {
-        $task->delete();
+        $this->deleteTask->execute($task, $series);
+    }
+
+    /**
+     * Como a rotina vem sendo feita. Conta as concluídas e os dias que passaram sem fazer; a de hoje em
+     * aberto e a próxima ainda não contam (senão a sequência ficava sempre em zero) e as excluídas são
+     * dias pulados de propósito.
+     */
+    public function recurrenceHistory(Task $task): array
+    {
+        $today = UserClock::today($task->user_id);
+
+        $occurrences = Task::inSeriesOf($task)
+            ->whereNotNull('due_date')
+            ->orderBy('due_date')
+            ->get()
+            ->filter(fn (Task $t) => $t->status === TaskStatus::Completed || $t->due_date->toDateString() < $today);
+
+        $completed = $occurrences->where('status', TaskStatus::Completed);
+        $total = $occurrences->count();
+
+        return [
+            'total_count' => $total,
+            'completed_count' => $completed->count(),
+            'completion_rate' => $total > 0 ? (int) round(($completed->count() / $total) * 100) : 0,
+            'current_streak' => $occurrences->reverse()
+                ->takeWhile(fn (Task $t) => $t->status === TaskStatus::Completed)
+                ->count(),
+            'recent_completions' => $completed->sortByDesc('completed_at')->take(10)->map(fn (Task $t) => [
+                'id' => $t->id,
+                'completed_at' => $t->completed_at?->toISOString(),
+                'due_date' => $t->due_date?->toDateString(),
+            ])->values(),
+        ];
     }
 
     public function reorder(User $user, array $orderedIds): void
@@ -199,9 +238,13 @@ final class TaskService
         return $this->updateTaskList->execute($list, $dto);
     }
 
+    /** As tarefas continuam, sem lista (a lista some por soft delete, então a FK não limpa sozinha). */
     public function deleteList(TaskList $list): void
     {
-        $list->delete();
+        DB::transaction(function () use ($list) {
+            Task::withTrashed()->where('task_list_id', $list->id)->update(['task_list_id' => null]);
+            $list->delete();
+        });
     }
 
     public function listAllTags(User $user): Collection

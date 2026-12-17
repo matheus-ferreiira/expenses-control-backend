@@ -99,6 +99,15 @@ class Task extends Model
         return $query->where('user_id', $userId);
     }
 
+    /** Todas as ocorrências da mesma rotina (a primeira e as geradas a partir dela). */
+    public function scopeInSeriesOf(Builder $query, Task $task): Builder
+    {
+        $rootId = $task->parent_task_id ?? $task->id;
+
+        return $query->where('user_id', $task->user_id)
+            ->where(fn (Builder $q) => $q->where('id', $rootId)->orWhere('parent_task_id', $rootId));
+    }
+
     public function scopePending(Builder $query): Builder
     {
         return $query->whereIn('status', [TaskStatus::Pending->value, TaskStatus::InProgress->value]);

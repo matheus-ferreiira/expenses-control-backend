@@ -28,7 +28,7 @@ class StoreTaskRequest extends BaseFormRequest
             'label_ids.*' => ['uuid', Rule::exists('task_labels', 'id')->where('user_id', $this->user()->id)],
             'tag_ids' => ['nullable', 'array'],
             'tag_ids.*' => ['uuid', Rule::exists('task_tags', 'id')->where('user_id', $this->user()->id)],
-            'task_list_id' => ['nullable', 'uuid', Rule::exists('task_lists', 'id')->where('user_id', $this->user()->id)],
+            'task_list_id' => ['nullable', 'uuid', Rule::exists('task_lists', 'id')->where('user_id', $this->user()->id)->whereNull('deleted_at')],
             'estimated_minutes' => ['nullable', 'integer', 'min:1'],
         ];
     }

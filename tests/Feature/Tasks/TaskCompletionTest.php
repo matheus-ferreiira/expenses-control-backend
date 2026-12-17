@@ -168,6 +168,27 @@ class TaskCompletionTest extends TestCase
         $this->assertTrue($subtask->fresh()->is_completed, 'o que já foi feito continua feito');
     }
 
+    public function test_undo_reopens_only_the_subtasks_the_completion_closed(): void
+    {
+        $user = User::factory()->create();
+        $task = Task::factory()->create(['user_id' => $user->id]);
+        $before = $task->subtasks()->create(['title' => 'Já estava feita', 'position' => 1, 'is_completed' => true]);
+        $closed = $task->subtasks()->create(['title' => 'Fechada agora', 'position' => 2]);
+        $foreign = Task::factory()->create()->subtasks()->create(['title' => 'De outra', 'position' => 1, 'is_completed' => true]);
+
+        $this->actingAs($user, 'sanctum')->patchJson("/api/v1/tasks/{$task->id}/complete")->assertOk();
+        $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/v1/tasks/{$task->id}/reopen", ['subtask_ids' => [$closed->id, $foreign->id]])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'pending')
+            ->assertJsonPath('data.completed_subtasks_count', 1);
+
+        $this->assertTrue($before->fresh()->is_completed);
+        $this->assertFalse($closed->fresh()->is_completed);
+        $this->assertNull($closed->fresh()->completed_at);
+        $this->assertTrue($foreign->fresh()->is_completed);
+    }
+
     public function test_reopen_and_complete_again_does_not_duplicate_next_occurrence(): void
     {
         $user = User::factory()->create();
@@ -221,7 +242,7 @@ class TaskCompletionTest extends TestCase
             ->getJson("/api/v1/tasks/{$task->id}/recurrence-history")
             ->assertOk()
             ->assertJsonPath('data.completed_count', 1)
-            ->assertJsonPath('data.total_count', 2)
+            ->assertJsonPath('data.total_count', 1) // a próxima, em aberto, ainda não conta
             ->assertJsonCount(1, 'data.recent_completions')
             ->assertJsonPath('data.recent_completions.0.completed_at', fn ($v) => $v !== null);
     }
