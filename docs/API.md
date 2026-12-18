@@ -435,6 +435,35 @@ Desmarca o dia, com as mesmas regras de data. Devolve o hábito.
 
 ---
 
+## Notas
+
+Módulo oculto por padrão na interface (`settings.modules.notes`); a API responde sempre. Nota: `id`, `title` (`''` quando
+sem título), `content`, `is_pinned`, `is_favorite`, `is_archived`, `archived_at`, `last_viewed_at`, `tags[]`
+(`id`, `name`, `color`), `created_at`, `updated_at`.
+
+### GET /notes 🔒
+Uma página da lista. **Query:** `archived` (as arquivadas; sem ele, só as ativas), `is_pinned`, `is_favorite`, `tag_id`,
+`search` (título ou texto, `%` e `_` valem como texto), `page`, `per_page` (30; máx. 100). Booleanos aceitam
+`true`/`false`/`1`/`0`. Ordem: fixadas primeiro, depois a editada mais recente (`id` desempata, as páginas não se repetem).
+
+`meta` traz a paginação e `counts`, os números de cada lista **sem** busca nem página:
+`{ "all": 12, "favorites": 3, "pinned": 1, "archived": 4, "tags": { "<tag id>": 5 } }` (`all`, `favorites`,
+`pinned` e `tags` contam só as ativas; `tags` é sempre objeto, `{}` sem tags).
+
+### POST /notes · PATCH /notes/{id} 🔒
+**Body:** `title`, `content`, `is_pinned`, `is_favorite`, `tag_ids[]` (só tags do próprio usuário; tag de outro usuário dá 422).
+O PATCH muda só o que veio: o editor salva título e texto sem mexer em tags, fixada ou favorita, e vice-versa.
+`tag_ids: []` tira todas as tags.
+
+### PATCH /notes/{id}/pin · favorite · archive · unarchive 🔒
+`{ "pinned": true }` e `{ "favorited": true }`; arquivar e desarquivar sem body. Devolvem a nota.
+
+### /note-tags 🔒
+`GET` (por nome) · `POST { name, color? }` · `PUT /{id}` · `DELETE /{id}` (tira a tag das notas). O nome não é único: a
+tela reaproveita a tag com o mesmo nome antes de criar outra.
+
+---
+
 ## Lembretes (web push)
 
 Como funciona e como ativar: [`NOTIFICATIONS.md`](NOTIFICATIONS.md).
