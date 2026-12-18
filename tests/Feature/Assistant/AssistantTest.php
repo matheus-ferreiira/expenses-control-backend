@@ -234,6 +234,26 @@ class AssistantTest extends TestCase
         $this->assertSame('Novo evento', $event->fresh()->title);
     }
 
+    public function test_habit_moves_from_fixed_days_to_times_per_week(): void
+    {
+        $conversation = $this->conversation();
+        $habit = Habit::factory()->create([
+            'user_id' => $conversation->user_id, 'frequency_type' => 'custom', 'target_days' => [1, 3, 5], 'start_date' => '2026-11-10',
+        ]);
+        $this->fake([$this->action('habit', 'update', $habit->id, [
+            'frequency_type' => 'weekly', 'target_frequency' => 3, 'start_date' => '2026-11-03',
+        ])]);
+        $id = $this->send($conversation)->assertOk()->json('data.id');
+        $this->approve($conversation, $id)->assertOk();
+
+        // With the old weekdays kept, it would still be read as Monday, Wednesday and Friday.
+        $habit->refresh();
+        $this->assertSame('weekly', $habit->frequency_type->value);
+        $this->assertSame(3, $habit->target_frequency);
+        $this->assertNull($habit->target_days);
+        $this->assertSame('2026-11-03', $habit->start_date->toDateString());
+    }
+
     public function test_changed_record_rejects_the_entire_plan(): void
     {
         $conversation = $this->conversation();

@@ -22,6 +22,7 @@ class UpdateHabitRequest extends BaseFormRequest
             'target_days.*' => ['integer', 'between:0,6', 'distinct'],
             'color' => ['nullable', 'string', 'max:20'],
             'icon' => ['nullable', 'string', 'max:50'],
+            'start_date' => ['sometimes', 'required', 'date_format:Y-m-d'],
         ];
     }
 }

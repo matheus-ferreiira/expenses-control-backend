@@ -7,6 +7,7 @@ use App\Domains\Habits\Actions\CreateHabitAction;
 use App\Domains\Habits\Actions\LogHabitAction;
 use App\Domains\Habits\DTOs\HabitDTO;
 use App\Domains\Habits\DTOs\HabitLogDTO;
+use App\Domains\Habits\Enums\FrequencyType;
 use App\Domains\Habits\Models\Habit;
 use App\Domains\Habits\Models\HabitLog;
 use App\Models\User;
@@ -80,17 +81,27 @@ final class HabitService
         return $this->createHabit->execute($user, $dto);
     }
 
+    /** Partial update: only what was sent changes, and an explicit null clears the field. */
     public function update(Habit $habit, HabitDTO $dto): Habit
     {
-        $habit->update([
-            'name' => $dto->name,
+        $has = fn (string $key): bool => in_array($key, $dto->provided, true);
+
+        $changes = array_filter([
             'category' => $dto->category,
             'description' => $dto->description,
-            'frequency_type' => $dto->frequencyType,
-            'target_frequency' => $dto->targetFrequency,
-            'target_days' => $dto->targetDays ?: null,
             'color' => $dto->color,
             'icon' => $dto->icon,
+        ], $has, ARRAY_FILTER_USE_KEY);
+
+        if ($dto->startDate !== null) {
+            $this->assertStartDate($habit, $dto->startDate);
+            $changes['start_date'] = $dto->startDate;
+        }
+
+        $habit->update([
+            'name' => $dto->name ?? $habit->name,
+            ...$changes,
+            ...$this->scheduleAttributes($habit, $dto, $has),
         ]);
 
         return $habit;
@@ -135,6 +146,31 @@ final class HabitService
     public function getHeatmap(Habit $habit, int $days = 365): array
     {
         return $this->statsService->getHeatmap($habit, $days);
+    }
+
+    /**
+     * Type, times and weekdays are one rule. Changing the type drops what belonged to the old one:
+     * "3 times per week" with leftover weekdays would be read as those fixed days.
+     */
+    private function scheduleAttributes(Habit $habit, HabitDTO $dto, \Closure $has): array
+    {
+        $type = $dto->frequencyType ?? $habit->frequency_type;
+        $sameType = $type === $habit->frequency_type;
+        $keepDays = $sameType || $type === FrequencyType::Custom;
+
+        return [
+            'frequency_type' => $type,
+            'target_frequency' => $dto->targetFrequency ?? ($sameType ? $habit->target_frequency : 1),
+            'target_days' => ($has('target_days') ? $dto->targetDays : ($keepDays ? $habit->target_days : null)) ?: null,
+        ];
+    }
+
+    /** Days already marked stay inside the habit's life: before the start they could not be unmarked. */
+    private function assertStartDate(Habit $habit, string $date): void
+    {
+        if ($habit->logs()->where('completed_date', '<', $date)->exists()) {
+            throw ValidationException::withMessages(['start_date' => 'Você já marcou dias antes dessa data.']);
+        }
     }
 
     private function recentLogs(string $today): \Closure

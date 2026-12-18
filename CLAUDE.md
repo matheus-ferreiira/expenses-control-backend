@@ -120,6 +120,16 @@ DomainName/
 - `null` no PUT limpa o campo; campo ausente fica como está (`TaskDTO::$provided`).
 - A interface agrupa só por **listas**. Labels e tags seguem na API, sem tela.
 
+### Domínio Habits — regras que importam
+
+- Tudo que depende da frequência (sequência, percentual, "é para hoje") sai de `HabitStreakService`, no fuso do usuário. Não
+  recalcular em controller, resource ou tela. Listas usam `summarizeMany` (uma consulta para todos).
+- `frequency_type`, `target_frequency` e `target_days` são uma regra só (`HabitService::scheduleAttributes`): trocar o tipo
+  descarta o que era da regra antiga. `weekly` com dias sobrando seria lido como dias fixos.
+- PUT parcial como em Tasks (`HabitDTO::$provided`); o assistente usa o mesmo caminho.
+- Marcar e desmarcar só por `HabitService::log`/`unlog`: nem futuro, nem antes de `start_date`. Desmarcar é soft delete e o
+  índice único enxerga a linha, então marcar de novo restaura.
+
 ## Padrões Obrigatórios
 
 ### Response Envelope

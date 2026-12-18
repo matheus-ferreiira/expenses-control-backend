@@ -354,79 +354,83 @@ agrupar tarefas na interface. Excluir uma lista não exclui tarefas: elas ficam 
 
 ## Habits
 
+Sequências, percentuais e "é para hoje" seguem a frequência do hábito, no fuso do usuário. A tela não recalcula nada.
+
+### Frequência
+
+| `schedule` (resposta) | `frequency_type` | `target_frequency` | `target_days` | A sequência conta |
+|---|---|---|---|---|
+| `daily` | `daily` | 1 | vazio | dias |
+| `weekdays` | `custom` | 1 | 0 = domingo … 6 = sábado, ao menos um | dias pedidos |
+| `weekly` | `weekly` | 1 a 7 | vazio | semanas (segunda a domingo) |
+| `monthly` | `monthly` | 1 a 31 | vazio | meses |
+
+Hábito antigo `weekly` com `target_days` é lido como `weekdays`. O período em andamento não quebra a sequência.
+
 ### GET /habits 🔒
-Lista paginada de hábitos.
+Lista paginada, do mais antigo para o mais novo. **Query:** `?archived=1` (só arquivados) · `search` · `per_page` (até 100).
+
+```json
+{
+  "id": "uuid",
+  "name": "Academia",
+  "category": null,
+  "description": null,
+  "frequency": "weekly",
+  "target_frequency": 3,
+  "target_days": [],
+  "schedule": "weekly",
+  "color": "#f97316",
+  "icon": "Dumbbell",
+  "is_active": true,
+  "is_archived": false,
+  "current_streak": 2,
+  "longest_streak": 5,
+  "streak_unit": "week",
+  "completion_rate_7d": 66.7,
+  "completion_rate_30d": 81.8,
+  "done_today": false,
+  "due_today": true,
+  "period_done": 1,
+  "period_target": 3,
+  "logs": [{ "id": "uuid", "completed_date": "2026-12-16", "notes": null, "created_at": "…" }],
+  "start_date": "2026-11-07"
+}
+```
+
+- `logs`: só os últimos 90 dias, do mais novo para o mais antigo. O resto vem do `heatmap`.
+- `streak_unit`: `day`, `week` ou `month`.
+- `due_today`: em `weekly`/`monthly`, deixa de ser `true` quando a meta do período foi cumprida (salvo se marcado hoje).
 
 ### GET /habits/today 🔒
-Hábitos do dia com status de conclusão.
+Só os ativos que são para hoje, no mesmo formato.
 
-**Response:**
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "id": "uuid",
-      "name": "Beber 2L de água",
-      "frequency_type": "daily",
-      "color": "#10B981",
-      "icon": "💧",
-      "logs": [{ "completed_date": "2026-05-12", "notes": null }]
-    }
-  ]
-}
-```
+### POST /habits 🔒
+**Body:** `name` (obrigatório) · `description` · `frequency_type` (padrão `daily`) · `target_frequency` · `target_days` · `color` ·
+`icon` · `category` · `start_date` (padrão: hoje). Devolve o hábito (201).
+
+### PUT /habits/{id} 🔒
+Muda só o que vier no corpo; `null` limpa `description`, `color`, `icon` e `category`.
+
+- A frequência é uma regra só: trocar `frequency_type` descarta os dias e as vezes da regra antiga que não vierem no corpo.
+- `start_date` não pode passar de um dia já marcado (422).
+
+### PATCH /habits/{id}/archive · PATCH /habits/{id}/unarchive 🔒
+Arquiva ou traz de volta. Devolve o hábito. `DELETE /habits/{id}` exclui (204).
 
 ### POST /habits/{id}/log 🔒
-Registrar conclusão do hábito.
+Marca um dia. **Body:** `{ "completed_date": "2026-12-16", "notes": null }`. Repetir o mesmo dia não duplica. Recusa (422) dia
+futuro e dia antes de `start_date`. Devolve o hábito com a sequência atualizada.
 
-**Body:** `{ "completed_date": "2026-05-12", "notes": "Feito às 8h" }`
-
-### DELETE /habits/{id}/log 🔒
-Remover registro (desmarcar).
-
-**Body:** `{ "date": "2026-05-12" }`
+### DELETE /habits/{id}/log?date=2026-12-16 🔒
+Desmarca o dia, com as mesmas regras de data. Devolve o hábito.
 
 ### GET /habits/{id}/stats 🔒
-Estatísticas do hábito.
-
-**Response:**
-```json
-{
-  "success": true,
-  "data": {
-    "habit": { "id": "uuid", "name": "..." },
-    "stats": {
-      "current_streak": 7,
-      "longest_streak": 21,
-      "completion_rate_30d": 86.7,
-      "completion_rate_7d": 100.0,
-      "completed_today": true,
-      "completed_this_week": 5,
-      "completed_this_month": 26,
-      "total_completed": 142
-    }
-  }
-}
-```
+`{ "habit": {…}, "stats": {…} }`: os mesmos números do hábito, mais `completed_this_week`, `completed_this_month` e
+`total_completed`. A tela não usa.
 
 ### GET /habits/{id}/heatmap 🔒
-Mapa de calor de atividade.
-
-**Query:** `?days=365` (padrão: 365)
-
-**Response:**
-```json
-{
-  "success": true,
-  "data": {
-    "2026-01-01": false,
-    "2026-01-02": true,
-    "2026-01-03": true,
-    ...
-  }
-}
-```
+**Query:** `?days=365` (1 a 730). Um item por dia, do mais antigo até hoje: `[{ "date": "2026-01-01", "count": 0 }, …]`.
 
 ---
 

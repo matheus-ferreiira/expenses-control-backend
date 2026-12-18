@@ -293,19 +293,15 @@ final class AssistantActions
 
     private function update(Model $model, string $entity, array $data, string $timezone): Model
     {
-        // Preserve fields not exposed to the assistant (colors, recurrence rules, lists...).
+        // Tasks and habits change only what was sent. An event is saved whole: keep the fields the
+        // assistant does not see (color, recurrence).
         $merged = array_replace($model->attributesToArray(), $this->snapshot($model, $entity, $timezone), $data);
-        $model = match ($entity) {
+
+        return match ($entity) {
             'task' => $this->tasks->update($model, TaskDTO::fromArray($data)),
-            'habit' => $this->habits->update($model, HabitDTO::fromArray($merged)),
+            'habit' => $this->habits->update($model, HabitDTO::fromArray($data)),
             'event' => $this->calendar->update($model, CalendarEventDTO::fromArray($this->eventDatesToUtc($merged, $timezone))),
         };
-        // HabitService's normal update deliberately omits start_date.
-        if ($entity === 'habit' && isset($data['start_date'])) {
-            $model->update(['start_date' => $data['start_date']]);
-        }
-
-        return $model;
     }
 
     /** Same path as the Tasks screen (PUT /tasks/{id} with status pending); completed_at goes with it. */

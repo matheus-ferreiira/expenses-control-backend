@@ -3,21 +3,27 @@
 namespace App\Domains\Habits\Requests;
 
 use App\Domains\Habits\Enums\FrequencyType;
+use App\Domains\Habits\Models\Habit;
 use Illuminate\Validation\Validator;
 
 /**
  * Rules that depend on the schedule: specific weekdays need at least one day,
- * "N times per week" fits in a week and "N times per month" in a month.
+ * "N times per week" fits in a week and "N times per month" in a month. On an update, what was not
+ * sent comes from the saved habit (see HabitService::scheduleAttributes).
  */
 trait ValidatesHabitSchedule
 {
     public function after(): array
     {
         return [function (Validator $validator) {
-            $type = $this->input('frequency_type');
-            $times = (int) $this->input('target_frequency', 1);
+            $habit = $this->route('habit');
+            $saved = $habit instanceof Habit ? $habit : null;
+            $type = $this->input('frequency_type') ?? $saved?->frequency_type?->value;
+            $sameType = $type === $saved?->frequency_type?->value;
+            $times = (int) ($this->input('target_frequency') ?? ($sameType ? $saved?->target_frequency : null) ?? 1);
+            $days = $this->has('target_days') ? $this->input('target_days') : $saved?->target_days;
 
-            if ($type === FrequencyType::Custom->value && empty($this->input('target_days'))) {
+            if ($type === FrequencyType::Custom->value && empty($days)) {
                 $validator->errors()->add('target_days', 'Escolha pelo menos um dia da semana.');
             }
             if ($type === FrequencyType::Weekly->value && $times > 7) {
