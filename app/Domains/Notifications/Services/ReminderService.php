@@ -23,7 +23,10 @@ use Illuminate\Support\Str;
 /**
  * Decides which reminders are due for a user right now (in the user's timezone) and sends each one
  * once. Runs every 5 minutes (`reminders:send`); anything up to `push.catch_up_minutes` late still
- * goes out, and `reminder_deliveries` guarantees nothing goes out twice.
+ * goes out, and `reminder_deliveries` guarantees nothing goes out twice. A module hidden in Settings
+ * (tasks, calendar) sends nothing and is left out of the rituals.
+ *
+ * `url` is the app screen a tap opens: the task, the event, or Hoje with the ritual's assistant shortcut.
  */
 final class ReminderService
 {
@@ -70,10 +73,10 @@ final class ReminderService
         $catchUp = (int) config('push.catch_up_minutes', 30);
 
         $reminders = [];
-        if ($prefs['tasks']) {
+        if ($prefs['tasks'] && $user->moduleEnabled('tasks')) {
             array_push($reminders, ...$this->taskReminders($user, $local, $catchUp));
         }
-        if ($prefs['events']) {
+        if ($prefs['events'] && $user->moduleEnabled('calendar')) {
             array_push($reminders, ...$this->eventReminders($user, $now, (int) $prefs['events_minutes_before']));
         }
         if ($prefs['morning_summary'] && ($at = $this->lastDaily($local, $prefs['morning_summary_time'], $catchUp))) {
@@ -121,7 +124,7 @@ final class ReminderService
                     'title' => $task->title,
                     'body' => 'Tarefa para as '.$due->format('H:i'),
                     'tag' => 'task-'.$task->id,
-                    'url' => '/tasks',
+                    'url' => '/tasks?task='.$task->id,
                     'actions' => [
                         ['action' => 'complete', 'title' => 'Concluir', 'url' => $links['complete']],
                         ['action' => 'snooze', 'title' => 'Adiar 1h', 'url' => $links['snooze']],
@@ -155,7 +158,7 @@ final class ReminderService
                         'body' => 'Às '.$start->setTimezone($timezone)->format('H:i')." (em {$minutes} min)"
                             .($location !== '' ? ' · '.$location : ''),
                         'tag' => 'event-'.$occurrence->id,
-                        'url' => '/calendar',
+                        'url' => '/calendar?event='.rawurlencode($occurrence->id),
                     ],
                     ttlSeconds: max(60, $start->getTimestamp() - $now->getTimestamp()),
                 );
@@ -179,8 +182,12 @@ final class ReminderService
     private function morningSummary(User $user, CarbonImmutable $at): Reminder
     {
         $dayStart = $at->startOfDay();
-        $tasks = Task::forUser($user->id)->pending()->notArchived()->whereDate('due_date', $at->toDateString())->count();
-        $occurrences = CalendarOccurrences::between($user, $dayStart, $at->endOfDay());
+        $tasks = $user->moduleEnabled('tasks')
+            ? Task::forUser($user->id)->pending()->notArchived()->whereDate('due_date', $at->toDateString())->count()
+            : 0;
+        $occurrences = $user->moduleEnabled('calendar')
+            ? CalendarOccurrences::between($user, $dayStart, $at->endOfDay())
+            : collect();
         $firstTimed = $occurrences->first(fn (CalendarOccurrence $o) => ! $o->isAllDay && $o->start->gte($dayStart));
 
         $parts = [];
@@ -197,22 +204,25 @@ final class ReminderService
             $at,
             'Bom dia',
             $parts ? 'Hoje: '.implode(' e ', $parts).'.' : 'Nada marcado para hoje.',
-            '/',
+            '/dashboard',
         );
     }
 
     private function eveningReview(User $user, CarbonImmutable $at): Reminder
     {
         $today = $at->toDateString();
+        $tasksOn = $user->moduleEnabled('tasks');
 
-        $done = Task::forUser($user->id)
+        $done = $tasksOn ? Task::forUser($user->id)
             ->where('status', TaskStatus::Completed->value)
             ->whereBetween('completed_at', [
                 $at->startOfDay()->utc()->format('Y-m-d H:i:s'),
                 $at->endOfDay()->utc()->format('Y-m-d H:i:s'),
             ])
-            ->count();
-        $open = Task::forUser($user->id)->pending()->notArchived()->whereDate('due_date', '<=', $today)->count();
+            ->count() : 0;
+        $open = $tasksOn
+            ? Task::forUser($user->id)->pending()->notArchived()->whereDate('due_date', '<=', $today)->count()
+            : 0;
         $toReview = BankConnectionTransaction::query()
             ->where('user_id', $user->id)
             ->where('review_status', BankConnectionTransaction::NEW)
@@ -252,20 +262,21 @@ final class ReminderService
             $at,
             'Fechar o dia',
             $lines ? implode(' ', $lines) : 'Tudo em dia. Bom descanso!',
-            '/?ritual=evening',
+            '/dashboard?ritual=evening',
         );
     }
 
     private function weeklyReview(User $user, CarbonImmutable $at): Reminder
     {
-        $done = Task::forUser($user->id)
+        $tasksOn = $user->moduleEnabled('tasks');
+        $done = $tasksOn ? Task::forUser($user->id)
             ->where('status', TaskStatus::Completed->value)
             ->where('completed_at', '>=', $at->subDays(7)->utc()->format('Y-m-d H:i:s'))
-            ->count();
-        $next = Task::forUser($user->id)->pending()->notArchived()
+            ->count() : 0;
+        $next = $tasksOn ? Task::forUser($user->id)->pending()->notArchived()
             ->whereDate('due_date', '>', $at->toDateString())
             ->whereDate('due_date', '<=', $at->addDays(7)->toDateString())
-            ->count();
+            ->count() : 0;
 
         $lines = [];
         if ($done > 0) {
@@ -276,7 +287,7 @@ final class ReminderService
         }
         $lines[] = 'Bora planejar a próxima?';
 
-        return $this->ritual(ReminderDelivery::KIND_WEEKLY, $at, 'Revisão da semana', implode(' ', $lines), '/?ritual=weekly');
+        return $this->ritual(ReminderDelivery::KIND_WEEKLY, $at, 'Revisão da semana', implode(' ', $lines), '/dashboard?ritual=weekly');
     }
 
     private function ritual(string $kind, CarbonImmutable $at, string $title, string $body, string $url): Reminder

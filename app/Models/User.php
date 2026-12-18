@@ -37,4 +37,26 @@ class User extends Authenticatable
         'current_streak' => 'integer',
         'last_transaction_date' => 'date',
     ];
+
+    /** Modules the user can hide in Settings, with their default (the same as the frontend's constants/modules.ts). */
+    public const MODULE_DEFAULTS = [
+        'calendar' => true,
+        'tasks' => true,
+        'purchases' => true,
+        'prices' => false,
+        'habits' => false,
+        'notes' => false,
+        'bookmarks' => false,
+    ];
+
+    /**
+     * The choice saved in settings.modules wins; without one, the default applies. A hidden module stays out
+     * of Hoje and of the reminders.
+     */
+    public function moduleEnabled(string $module): bool
+    {
+        $choice = $this->settings['modules'][$module] ?? null;
+
+        return is_bool($choice) ? $choice : (self::MODULE_DEFAULTS[$module] ?? true);
+    }
 }

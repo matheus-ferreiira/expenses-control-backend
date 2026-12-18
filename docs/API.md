@@ -44,6 +44,7 @@ Base URL local: `http://localhost:8001/api/v1` · produção: `https://vault-api
 | Notas 🔒 | `notes` (CRUD) · `PATCH notes/{id}/pin\|favorite\|archive\|unarchive` · `note-tags` |
 | Bookmarks 🔒 | `bookmarks/collections` (CRUD + reorder) · `bookmarks/collections/{id}/links` (+ reorder) · `bookmarks/links/{id}` · `PATCH bookmarks/links/{id}/favorite` |
 | Preços 🔒 | `GET prices/dashboard\|patrimony\|compare` · `GET prices/products/{id}/price-history` · `prices/categories\|stores\|products\|price-records\|purchases\|sales` (CRUD) |
+| Lembretes 🔒 | `GET push/public-key` · `POST\|DELETE push/subscriptions` · `POST push/test` · `GET\|PUT notifications/preferences` · sem token: `POST push/actions/tasks/{id}/complete\|snooze` (link assinado) |
 | Compras 🔒 | `purchases` (CRUD) · `shopping/sessions` (CRUD + finish/reopen) · `shopping/sessions/{id}/items` · `shopping/items/{id}` · `GET shopping/items/frequent` |
 
 ## Autenticação
@@ -431,6 +432,53 @@ Desmarca o dia, com as mesmas regras de data. Devolve o hábito.
 
 ### GET /habits/{id}/heatmap 🔒
 **Query:** `?days=365` (1 a 730). Um item por dia, do mais antigo até hoje: `[{ "date": "2026-01-01", "count": 0 }, …]`.
+
+---
+
+## Lembretes (web push)
+
+Como funciona e como ativar: [`NOTIFICATIONS.md`](NOTIFICATIONS.md).
+
+### GET /push/public-key 🔒
+`{ "public_key": "BN9…" | null, "configured": true }`. `configured: false` = servidor sem chaves VAPID.
+
+### POST /push/subscriptions 🔒
+Liga as notificações no navegador em uso. **Body:** `PushSubscription.toJSON()` do navegador,
+`{ "endpoint": "https://fcm.googleapis.com/fcm/send/…", "keys": { "p256dh": "…", "auth": "…" } }`.
+O `endpoint` precisa ser de um serviço de push conhecido (422). O mesmo `endpoint` não duplica: passa para a
+conta que enviou. Devolve `{ "id": "uuid", "devices": 2 }` (201 na primeira vez).
+
+### DELETE /push/subscriptions 🔒
+**Body:** `{ "endpoint": "…" }`. Desliga este navegador (204); 404 se não for da conta.
+
+### POST /push/test 🔒
+Manda "Teste do VaultOS" para todos os aparelhos: `{ "sent": 1, "devices": 1 }`. 422 sem aparelho; 503 sem chaves.
+Limite: 5 por minuto.
+
+### GET /notifications/preferences · PUT /notifications/preferences 🔒
+```json
+{
+  "preferences": {
+    "tasks": true, "events": true, "events_minutes_before": 15,
+    "morning_summary": false, "morning_summary_time": "07:30",
+    "evening_review": true, "evening_review_time": "21:00",
+    "weekly_review": true, "weekly_review_day": 0, "weekly_review_time": "18:00"
+  },
+  "devices": 1,
+  "configured": true
+}
+```
+O PUT muda só o que vier (`events_minutes_before` 1 a 240, horários `HH:mm`, `weekly_review_day` 0 = domingo)
+e devolve tudo de novo.
+
+### POST /push/actions/tasks/{id}/complete · …/snooze
+Botões da notificação. Sem token: o link vem assinado no lembrete (`expires`, `user`, `signature`; 24 h) e
+link alterado ou vencido dá 403. `complete` conclui como o app; `snooze` muda o horário para agora + 1 h no
+fuso do usuário e devolve `{ "id", "due_date", "due_time" }`.
+
+### Mensagem do push
+`{ "title", "body", "tag", "url", "actions"?: [{ "action": "complete"|"snooze", "title", "url" }] }`. `url` é a tela
+do app que o toque abre (tabela em [`NOTIFICATIONS.md`](NOTIFICATIONS.md)).
 
 ---
 

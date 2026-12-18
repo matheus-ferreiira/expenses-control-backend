@@ -81,7 +81,7 @@ class ReminderSendTest extends TestCase
 
         $message = $this->push->sent[0]['message'];
         $this->assertSame('Tarefa para as 14:00', $message['body']);
-        $this->assertSame('/tasks', $message['url']);
+        $this->assertSame('/tasks?task='.$due->id, $message['url']);
         $this->assertSame(['complete', 'snooze'], array_column($message['actions'], 'action'));
         $this->assertSame(['Concluir', 'Adiar 1h'], array_column($message['actions'], 'title'));
         $this->assertStringStartsWith('https://api.vault.test/api/v1/push/actions/tasks/'.$due->id.'/complete?', $message['actions'][0]['url']);
@@ -165,7 +165,7 @@ class ReminderSendTest extends TestCase
         app(NotificationPreferences::class)->update($user, ['events' => true, 'events_minutes_before' => 15]);
 
         // Events are stored in UTC: 14:10 and 14:40 in Brasília
-        CalendarEvent::factory()->create(['user_id' => $user->id, 'title' => 'Dentista', 'location' => 'Rua A, 10',
+        $dentist = CalendarEvent::factory()->create(['user_id' => $user->id, 'title' => 'Dentista', 'location' => 'Rua A, 10',
             'start_date' => '2026-11-19 17:10:00', 'end_date' => '2026-11-19 18:00:00']);
         CalendarEvent::factory()->create(['user_id' => $user->id, 'title' => 'Mais tarde',
             'start_date' => '2026-11-19 17:40:00', 'end_date' => '2026-11-19 18:00:00']);
@@ -179,7 +179,7 @@ class ReminderSendTest extends TestCase
         $this->sendReminders();
         $this->assertSame(['Dentista'], $this->push->titles());
         $this->assertSame('Às 14:10 (em 10 min) · Rua A, 10', $this->push->sent[0]['message']['body']);
-        $this->assertSame('/calendar', $this->push->sent[0]['message']['url']);
+        $this->assertSame('/calendar?event='.$dentist->id, $this->push->sent[0]['message']['url']);
 
         $this->push->reset();
         $this->travelTo(Carbon::parse('2026-11-19 17:05:00', 'UTC'));
@@ -199,7 +199,7 @@ class ReminderSendTest extends TestCase
         app(NotificationPreferences::class)->update($user, ['events' => true]);
 
         // Daily at 08:00 in Brasília since Monday
-        CalendarEvent::factory()->create(['user_id' => $user->id, 'title' => 'Academia', 'recurrence_rule' => 'FREQ=DAILY',
+        $gym = CalendarEvent::factory()->create(['user_id' => $user->id, 'title' => 'Academia', 'recurrence_rule' => 'FREQ=DAILY',
             'start_date' => '2026-11-16 11:00:00', 'end_date' => '2026-11-16 12:00:00']);
 
         $this->travelTo(Carbon::parse('2026-11-19 10:50:00', 'UTC'));
@@ -208,6 +208,8 @@ class ReminderSendTest extends TestCase
         $this->sendReminders();
 
         $this->assertSame(['Academia', 'Academia'], $this->push->titles());
+        // A repetition opens its own day: "{series id}:{date}"
+        $this->assertSame('/calendar?event='.$gym->id.'%3A2026-11-19', $this->push->sent[0]['message']['url']);
         $this->assertDatabaseCount('reminder_deliveries', 2);
     }
 
@@ -246,7 +248,7 @@ class ReminderSendTest extends TestCase
         $this->sendReminders();
         $this->assertSame(['Fechar o dia'], $this->push->titles());
         $message = $this->push->sent[0]['message'];
-        $this->assertSame('/?ritual=evening', $message['url']);
+        $this->assertSame('/dashboard?ritual=evening', $message['url']);
         $this->assertSame(
             '2 tarefas feitas, 2 abertas. 3 itens do banco em A lançar. 1 conta vence amanhã (R$ 120,50).',
             $message['body'],
@@ -303,7 +305,7 @@ class ReminderSendTest extends TestCase
         $this->sendReminders();
         $weekly = array_values(array_filter($this->push->sent, fn ($s) => $s['message']['title'] === 'Revisão da semana'));
         $this->assertCount(1, $weekly);
-        $this->assertSame('/?ritual=weekly', $weekly[0]['message']['url']);
+        $this->assertSame('/dashboard?ritual=weekly', $weekly[0]['message']['url']);
         $this->assertStringContainsString('3 tarefas feitas na semana.', $weekly[0]['message']['body']);
         $this->assertDatabaseHas('reminder_deliveries', ['kind' => 'weekly_review', 'reference' => '2026-11-22', 'scheduled_for' => '2026-11-22 21:00:00']);
 
@@ -331,7 +333,28 @@ class ReminderSendTest extends TestCase
         $this->sendReminders();
         $this->assertSame(['Bom dia'], $this->push->titles());
         $this->assertSame('Hoje: 2 tarefas e 1 evento (o primeiro às 09:30).', $this->push->sent[0]['message']['body']);
-        $this->assertSame('/', $this->push->sent[0]['message']['url']);
+        $this->assertSame('/dashboard', $this->push->sent[0]['message']['url']);
+    }
+
+    public function test_hidden_modules_send_nothing_and_stay_out_of_the_rituals(): void
+    {
+        $user = $this->brtUser(['settings' => ['modules' => ['tasks' => false, 'calendar' => false]]]);
+        $this->subscribe($user);
+        app(NotificationPreferences::class)->update($user, ['morning_summary' => true, 'morning_summary_time' => '14:00', 'evening_review_time' => '14:00']);
+
+        $this->task($user->fresh(), '2026-11-19 14:00:00', ['title' => 'Tarefa escondida']);
+        Task::factory()->create(['user_id' => $user->id, 'due_date' => '2026-11-19 00:00:00']);
+        CalendarEvent::factory()->create(['user_id' => $user->id, 'title' => 'Evento escondido',
+            'start_date' => '2026-11-19 17:10:00', 'end_date' => '2026-11-19 18:00:00']);
+
+        // 14:00 in Brasília: the task and the event would be due, and both rituals go out without them
+        $this->travelTo(Carbon::parse('2026-11-19 17:00:30', 'UTC'));
+        $this->sendReminders();
+
+        $this->assertEqualsCanonicalizing(['Bom dia', 'Fechar o dia'], $this->push->titles());
+        $bodies = array_column(array_column($this->push->sent, 'message'), 'body', 'title');
+        $this->assertSame('Nada marcado para hoje.', $bodies['Bom dia']);
+        $this->assertSame('Tudo em dia. Bom descanso!', $bodies['Fechar o dia']);
     }
 
     public function test_expired_subscription_is_removed_and_others_still_receive(): void

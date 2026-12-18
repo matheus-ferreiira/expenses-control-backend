@@ -13,6 +13,12 @@ Saldos e transações lidos do banco pelo Open Finance via MeuPluggy, guardados 
 com aprovação. Credenciais `PLUGGY_CLIENT_ID`/`PLUGGY_CLIENT_SECRET` só no backend. Fluxo, regras e deploy: [`docs/BANK_SYNC.md`](docs/BANK_SYNC.md). Rotas em
 `/api/v1/finance/bank-connections`.
 
+## Lembretes no celular (web push)
+
+Tarefas na hora, eventos antes de começar, "Fechar o dia" e revisão da semana, mesmo com o app fechado.
+Chave privada VAPID só no backend; o navegador recebe a pública. Como funciona e como ativar:
+[`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md).
+
 API REST do VaultOS: finanças pessoais (módulo principal), tarefas, hábitos, agenda, notas, bookmarks,
 preços e compras. O frontend fica em [`../expenses-control-frontend`](../expenses-control-frontend/README.md).
 
@@ -62,6 +68,7 @@ app/Domains/
 ├── Prices/     Histórico de preços, compras, vendas e patrimônio
 ├── Purchases/  Itens e sessões de compra
 ├── Reports/    Dashboard e produtividade
+├── Notifications/ Lembretes no celular (web push): inscrições, preferências, envio
 └── Shared/     DTOs compartilhados
 ```
 
@@ -123,7 +130,8 @@ php artisan tinker                                               # REPL
 
 Rotinas agendadas (`routes/console.php`): `finance:extend-recurrences --prune` (03:00 UTC),
 `finance:realize-card-charges` (03:05 UTC), `tasks:roll-recurrences` (03:10 UTC),
-`bank-sync:pull` (de hora em hora: relê na Pluggy os bancos que ela leu de novo).
+`bank-sync:pull` (de hora em hora: relê na Pluggy os bancos que ela leu de novo),
+`reminders:send` (a cada 5 min: lembretes no celular, no fuso de cada usuário).
 
 ## Testes e deploy com segurança
 
@@ -134,10 +142,11 @@ Rotinas agendadas (`routes/console.php`): `finance:extend-recurrences --prune` (
 
 ## Documentação
 
-Todo commit atualiza a documentação afetada (`CLAUDE.md`, este README, `docs/API.md`, `docs/ARCHITECTURE.md`).
+Todo commit atualiza a documentação afetada (`CLAUDE.md`, este README, `docs/API.md`, `docs/ARCHITECTURE.md`
+e os guias `docs/ASSISTANT.md`, `docs/BANK_SYNC.md`, `docs/NOTIFICATIONS.md`).
 
 ## Roadmap
 
 - [ ] Google Calendar sync
-- [ ] Notificações (jobs + queues já configurados)
+- [x] Lembretes no celular (web push): ver [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md)
 - [x] Cadastro público fechado (`AUTH_REGISTRATION_ENABLED=false`, padrão): `POST /auth/register` responde 403 e o login com Google só entra em contas que já existem

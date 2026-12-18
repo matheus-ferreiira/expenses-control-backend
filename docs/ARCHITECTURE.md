@@ -377,10 +377,14 @@ Configurado em `bootstrap/app.php`:
 4. Adicionar rotas em `routes/api.php`
 5. Testes de feature e documentação (`README.md`, `docs/API.md`, este arquivo) no mesmo commit
 
-### Adicionando Notificações (Futuro)
-- Criar `app/Domains/Notifications/`
-- Jobs em `app/Jobs/`
-- Queue driver: `database` (já configurado)
+### Lembretes (domínio Notifications)
+- `ReminderService` decide o que está na hora para um usuário, no fuso dele, e manda cada lembrete uma vez:
+  reserva a linha em `reminder_deliveries` (chave única) antes de enviar. `reminders:send` roda a cada 5 min.
+- `PushNotifier` → `PushSender` (`WebPushSender` em produção, `FakePushSender` nos testes). Inscrição que o
+  serviço de push recusa (404/410) é apagada.
+- Botões da notificação: links assinados (`TaskActionLinks`) que passam pelo `TaskService`, como o app.
+- Módulo oculto (`User::moduleEnabled`, mesma regra da Hoje) não gera lembretes.
+- Guia: [`NOTIFICATIONS.md`](NOTIFICATIONS.md).
 
 ### Agenda: séries e ocorrências
 - Um evento que se repete é uma linha com `recurrence_rule` (`DTOs/RecurrenceRule`, o subconjunto aceito de RRULE).

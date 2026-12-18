@@ -22,6 +22,16 @@ vem do banco (`creditCardMetadata.billForecastDate`), e `closing_day` é o últi
 Guia: [`docs/BANK_SYNC.md`](docs/BANK_SYNC.md). Testes: `tests/Feature/Finance/BankConnectionTest.php`
 e `BankReconcileTest.php` (Pluggy simulada com `Http::fake`).
 
+## Lembretes no celular (web push)
+
+`app/Domains/Notifications`: `reminders:send` (a cada 5 min) manda tarefas na hora, eventos antes, resumo da manhã,
+"Fechar o dia" e revisão da semana, no fuso do usuário. Cada lembrete reserva sua linha em `reminder_deliveries`
+antes de sair: nunca duplica, e quem não chegou em nenhum aparelho tenta de novo na janela de 30 min. Botões da
+notificação são links assinados (sem token) que passam pelo `TaskService`. Módulo oculto não gera lembrete
+(`User::moduleEnabled`). `VAPID_PRIVATE_KEY` só no backend. `url` da mensagem é uma tela do app: mudar uma rota do
+frontend muda o link. Guia: [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md). Testes: `tests/Feature/Notifications`
+(`FakePushSender`, sem rede).
+
 API REST do VaultOS. O frontend fica em `../expenses-control-frontend`.
 
 ## Regra de documentação (obrigatória)
@@ -70,6 +80,7 @@ app/
 │   ├── Prices/      categorias, lojas, produtos, registros de preço, compras, vendas, patrimônio
 │   ├── Purchases/   itens de compra e sessões de compra (shopping)
 │   ├── Reports/     Hoje (DashboardService) e produtividade
+│   ├── Notifications/ Lembretes no celular (web push)
 │   └── Shared/      DTOs compartilhados
 ├── Console/Commands/  rotinas agendadas, release-migrate, recuperação financeira
 ├── Models/User.php    UUID + SoftDeletes + locale/timezone/settings
@@ -207,6 +218,8 @@ php artisan test --filter=NomeDoTeste        # phpunit.xml: banco productivy_tes
 | `finance:realize-card-charges` | Confirma compras/parcelas/assinaturas do cartão cuja data chegou (03:05 UTC) |
 | `tasks:roll-recurrences` | Materializa a ocorrência de hoje das tarefas recorrentes (03:10 UTC) |
 | `bank-sync:pull` | De hora em hora: pergunta à Pluggy se ela leu cada banco de novo e, se leu (ou se passaram 24 h), relê contas e transações |
+| `reminders:send` | A cada 5 min: lembretes no celular que chegaram na hora (sem chaves VAPID, não faz nada) |
+| `push:vapid` | Gera um par de chaves VAPID para colar no ambiente (não grava nada) |
 | `app:release-migrate` | No deploy, roda só as migrations aprovadas |
 | `finance:merge-duplicate-categories [--dry-run]` | Funde categorias duplicadas |
 | `purchases:prune-orphan-items [--dry-run]` | Remove itens de compra órfãos |
@@ -239,6 +252,7 @@ Rotas autenticadas usam `auth:sanctum`. Lista completa em `docs/API.md`.
 | Bookmarks | `/bookmarks` |
 | Preços | `/prices` |
 | Compras | `/purchases`, `/shopping` |
+| Lembretes | `/push`, `/notifications/preferences`; `/push/actions` sem token, por link assinado |
 
 ## Adicionando um Novo Domínio
 

@@ -65,7 +65,7 @@ final class DashboardService
             'bills' => $this->bills($user, $today),
             'finance' => $this->finance($user, $dayStart),
             'bank_review' => $this->bankReview($user),
-            'habits' => $this->moduleEnabled($user, 'habits', false) ? $this->habitsToday($user) : null,
+            'habits' => $user->moduleEnabled('habits') ? $this->habitsToday($user) : null,
         ];
     }
 
@@ -78,7 +78,7 @@ final class DashboardService
     private function tasks(User $user, string $today): array
     {
         $base = Task::forUser($user->id)->notArchived()->whereNotNull('due_date')
-            ->when(! $this->moduleEnabled($user, 'tasks', true), fn ($query) => $query->whereRaw('1 = 0'));
+            ->when(! $user->moduleEnabled('tasks'), fn ($query) => $query->whereRaw('1 = 0'));
 
         $overdue = (clone $base)->pending()->whereDate('due_date', '<', $today);
         $overdueCount = (clone $overdue)->count();
@@ -143,7 +143,7 @@ final class DashboardService
     {
         $timezone = $dayStart->getTimezone();
         $today = $dayStart->toDateString();
-        $occurrences = $this->moduleEnabled($user, 'calendar', true)
+        $occurrences = $user->moduleEnabled('calendar')
             ? $this->occurrencesBetween($user, $dayStart, $dayEnd)
             : collect();
 
@@ -340,17 +340,6 @@ final class DashboardService
             'connections_count' => BankConnection::forUser($user->id)->count(),
             'last_updated_at' => $lastUpdate ? CarbonImmutable::parse($lastUpdate, 'UTC')->toIso8601String() : null,
         ];
-    }
-
-    /**
-     * Modules are switched in settings.modules; without a choice the default applies (the same ones as
-     * the frontend's constants/modules.ts). A hidden module does not show up on Hoje either.
-     */
-    private function moduleEnabled(User $user, string $module, bool $default): bool
-    {
-        $choice = $user->settings['modules'][$module] ?? null;
-
-        return is_bool($choice) ? $choice : $default;
     }
 
     private function habitsToday(User $user): array
