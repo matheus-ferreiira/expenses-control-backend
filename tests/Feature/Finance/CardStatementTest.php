@@ -4,6 +4,7 @@ namespace Tests\Feature\Finance;
 
 use App\Domains\Finance\Models\BankAccount;
 use App\Domains\Finance\Models\CreditCard;
+use App\Domains\Finance\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -199,6 +200,30 @@ class CardStatementTest extends TestCase
                 'statement_month' => now()->format('Y-m'),
             ])
             ->assertForbidden();
+    }
+
+    public function test_list_says_which_bill_each_card_charge_belongs_to(): void
+    {
+        $user = User::factory()->create();
+        // Closes on the 11th, due on the 20th: 18/12 goes to the bill due in January, 05/12 to December's
+        $card = CreditCard::factory()->create(['user_id' => $user->id, 'closing_day' => 11, 'due_day' => 20]);
+        $account = BankAccount::factory()->create(['user_id' => $user->id]);
+        $make = fn (array $fields) => Transaction::factory()->create(array_merge([
+            'user_id' => $user->id, 'type' => 'expense', 'status' => 'confirmed', 'amount' => 10, 'account_id' => null,
+        ], $fields));
+        $late = $make(['card_id' => $card->id, 'description' => 'Depois do fechamento', 'transaction_date' => '2026-12-18']);
+        $early = $make(['card_id' => $card->id, 'description' => 'Antes do fechamento', 'transaction_date' => '2026-12-05']);
+        $fromBank = $make(['card_id' => $card->id, 'description' => 'Do banco', 'transaction_date' => '2026-12-06', 'statement_month' => '2027-01']);
+        $cash = $make(['account_id' => $account->id, 'description' => 'Na conta', 'transaction_date' => '2026-12-18']);
+
+        $rows = collect($this->actingAs($user, 'sanctum')
+            ->getJson('/api/v1/finance/transactions?start_date=2026-12-01&end_date=2026-12-31&per_page=50')
+            ->assertOk()->json('data'))->keyBy('id');
+
+        $this->assertSame('2027-01', $rows[$late->id]['card_cycle']);
+        $this->assertSame('2026-12', $rows[$early->id]['card_cycle']);
+        $this->assertSame('2027-01', $rows[$fromBank->id]['card_cycle']);
+        $this->assertNull($rows[$cash->id]['card_cycle']);
     }
 
     public function test_regular_transfer_still_requires_destination_account(): void

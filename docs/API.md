@@ -688,6 +688,11 @@ Lista paginada.
 | `sort_by`, `sort_direction` | ordenação |
 | `per_page` | até 500 |
 
+Compra no cartão traz `card_cycle` (`"2027-01"`): a fatura em que ela cai, pelo mês de vencimento.
+É o `statement_month` quando ele existe (fatura informada pelo banco ou escolhida); senão, o ciclo da data
+(`CardCycle`), como em `CardStatementSummary`. Fora do cartão, transferência e registro importado de extrato
+sem fatura: `null`. A lista usa esse campo para dizer "Fatura de jan" em vez de "Pago".
+
 ### POST /finance/transactions 🔒
 Criar transação. Uma despesa vai para **uma conta ou um cartão**, nunca os dois.
 

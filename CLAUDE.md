@@ -108,6 +108,7 @@ DomainName/
   da conta. Séries fixas usam `recurrence_group_id` + `recurrence_config`; parcelas, `installment_group_id`.
   Escopos de edição/exclusão de série: `this_only`, `this_and_future`, `all` (= só as futuras não pagas).
 - **Cartão:** compra no cartão não debita conta; tem `card_id`, `statement_month`, `statement_due_on`.
+  Na listagem, `card_cycle` diz a fatura de cada compra (mesma regra de `CardStatementSummary`).
   `CardCycle` calcula ciclos; `CardOverview` devolve fatura a pagar, aberta, próximas e limite real.
   Compras do cartão viram gasto na data (`finance:realize-card-charges`).
 - **Visão econômica:** relatórios usam a parte própria (`economic_kind`, `economic_*_cents`): reembolso
