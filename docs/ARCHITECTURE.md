@@ -305,7 +305,8 @@ ao cartão e ao mês da fatura) sai da conta.
 Regras:
 - **Reserva (Guardado):** contas `AccountType::Investment` ficam fora do saldo disponível e do previsto.
 - **Saldo no fim do mês:** saldo atual + previstos do mês − faturas de cartão que vencem até lá.
-- **Relatórios** usam a parte própria das despesas e não contam reembolso como receita.
+- **Relatórios** usam a parte própria das despesas e não contam reembolso como receita. Previsões (`pending`) vêm
+  sempre à parte (`pending_*`, inclusive por categoria): o que aconteceu nunca inclui o que só está agendado.
 - **Consultas não escrevem.** Manutenção de séries e compras de cartão fica nos comandos agendados
   (`routes/console.php`), que também rodam no boot do container para recuperar dias perdidos.
 - **Registros importados** (`import_batch_id`) têm valor, data, conta e descrição travados.

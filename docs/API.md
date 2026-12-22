@@ -772,6 +772,7 @@ Resumo do mês. **Query:** `?year=2026&month=10`. Despesas pela parte própria; 
     "pending_income": 2500.00,
     "pending_expenses": 410.00,
     "pending_saved": 0,
+    "pending_count": 3,
     "transactions_count": 42,
     "largest_expense": { "id": "uuid", "description": "Aluguel", "amount": 1200.00, "transaction_date": "2026-10-05", "category": "Moradia" },
     "expenses_by_category": [
@@ -779,16 +780,28 @@ Resumo do mês. **Query:** `?year=2026&month=10`. Despesas pela parte própria; 
     ],
     "income_by_category": [
       { "category_id": "uuid", "category": "Salário", "color": "#34d399", "total": 5000.00, "count": 2, "percentage": 100 }
-    ]
+    ],
+    "pending_expenses_by_category": [
+      { "category_id": "uuid", "category": "Moradia", "color": "#5CA8F5", "total": 410.00, "count": 1, "percentage": 100 }
+    ],
+    "pending_income_by_category": []
   }
 }
 ```
 
 - `saved` = aportes em metas + transferências líquidas para contas de reserva (poupança, não gasto); `reserved` = só a parte das reservas.
-- `pending_*` = previsões do mês ainda não confirmadas.
+- `pending_*` = previsões do mês ainda não confirmadas, sempre à parte: nunca entram em `income`, `expenses` nem
+  em `*_by_category`. `pending_*_by_category` tem o mesmo formato (percentual sobre o total previsto) e a mesma
+  política econômica (pagamento de fatura não é despesa). `pending_count` = quantas previsões; num mês que já
+  passou, são as que ficaram sem confirmar (a tela avisa e não as soma).
+
+### GET /finance/reports/yearly 🔒
+Ano mês a mês. **Query:** `?year=2026`. Cada mês: `income`, `expenses`, `saved`, `reserved`, `balance` (confirmados)
+e `pending_income`, `pending_expenses`, `pending_count` (previsões do mês, à parte).
 
 ### GET /finance/reports/category-transactions 🔒
-Transações de uma categoria no mês (paginado). **Query:** `year`, `month`, `type` (`income`/`expense`), `category_id` (vazio = sem categoria), `page`.
+Transações de uma categoria no mês (paginado). **Query:** `year`, `month`, `type` (`income`/`expense`), `category_id` (vazio = sem categoria), `page`,
+`status` (`confirmed`, padrão, ou `all` = confirmadas e previstas, para a categoria mostrada com a parte prevista).
 
 ### GET /finance/reports/series 🔒
 Receitas e despesas por período. **Query:** `start_date`, `end_date`, `group` (`day`/`month`).

@@ -138,6 +138,9 @@ final class FinanceReportService
 
         $expensesByCategory = $this->categoryBreakdown($confirmed, 'expense', $expenses);
         $incomeByCategory = $this->categoryBreakdown($confirmed, 'income', $income);
+        // Forecasts kept apart from what happened: the screens show them as their own (lighter) part
+        $pendingExpensesByCategory = $this->categoryBreakdown($pending, 'expense', $pendingExpenses);
+        $pendingIncomeByCategory = $this->categoryBreakdown($pending, 'income', $pendingIncome);
 
         return [
             'year' => $year,
@@ -152,10 +155,13 @@ final class FinanceReportService
             'pending_income' => (float) $pendingIncome,
             'pending_expenses' => (float) $pendingExpenses,
             'pending_saved' => round((float) $pendingSaved, 2),
+            'pending_count' => $pending->count(),
             'largest_expense' => $this->largestExpense($confirmed),
             'transactions_count' => $transactions->count(),
             'expenses_by_category' => $expensesByCategory,
             'income_by_category' => $incomeByCategory,
+            'pending_expenses_by_category' => $pendingExpensesByCategory,
+            'pending_income_by_category' => $pendingIncomeByCategory,
         ];
     }
 
@@ -180,12 +186,16 @@ final class FinanceReportService
             ->values();
     }
 
-    /** Drill-down uses the same confirmed economic effects as the monthly category totals. */
-    public function getCategoryTransactions(User $user, int $year, int $month, string $kind, ?string $categoryId, int $page, int $perPage): LengthAwarePaginator
+    /**
+     * Drill-down uses the same economic effects as the monthly category totals: confirmed only by default,
+     * or confirmed and forecast together ($status = 'all') to match a category shown with its forecast part.
+     */
+    public function getCategoryTransactions(User $user, int $year, int $month, string $kind, ?string $categoryId, int $page, int $perPage, string $status = 'confirmed'): LengthAwarePaginator
     {
         $effects = app(FinancialEffects::class);
         $transactions = Transaction::forUser($user->id)
-            ->inMonth($year, $month)->confirmed()
+            ->inMonth($year, $month)
+            ->when($status !== 'all', fn ($query) => $query->confirmed())
             ->where('category_id', $categoryId)
             ->orderByDesc('transaction_date')->orderByDesc('id')
             ->get()
@@ -222,6 +232,7 @@ final class FinanceReportService
                 'balance' => round($income - $expenses - $saved, 2),
                 'pending_income' => $this->total($pendingData, 'income'),
                 'pending_expenses' => $this->total($pendingData, 'expense'),
+                'pending_count' => $pendingData->count(),
             ];
         }
 

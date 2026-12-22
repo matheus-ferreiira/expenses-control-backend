@@ -113,6 +113,7 @@ DomainName/
   Compras do cartão viram gasto na data (`finance:realize-card-charges`).
 - **Visão econômica:** relatórios usam a parte própria (`economic_kind`, `economic_*_cents`): reembolso
   não é receita, despesa dividida conta só a sua parte, pagamento de fatura não é despesa.
+  Previsões vêm à parte (`pending_*`, também por categoria), nunca somadas ao que aconteceu.
 - **Reserva:** conta `AccountType::Investment` é "Guardado" (caixinha): fica fora do saldo disponível e do
   previsto; `saved`/`reserved` no relatório = transferências líquidas para reservas + aportes em metas.
 - **Conferência de saldo:** `balance-observations` (tabela `account_balance_checkpoints`); a primeira conferência de uma conta sem saldo inicial

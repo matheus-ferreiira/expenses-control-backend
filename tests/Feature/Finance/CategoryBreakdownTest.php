@@ -61,6 +61,44 @@ class CategoryBreakdownTest extends TestCase
         $this->getJson($url.'&page=2')->assertOk()->assertJsonPath('data.0.id', $ordinary->id);
     }
 
+    public function test_forecasts_are_broken_down_apart_and_listed_with_their_category_on_request(): void
+    {
+        $user = User::factory()->create();
+        $home = TransactionCategory::factory()->create(['user_id' => $user->id, 'type' => 'expense', 'name' => 'Moradia']);
+        $salary = TransactionCategory::factory()->create(['user_id' => $user->id, 'type' => 'income', 'name' => 'Salário']);
+        $base = ['user_id' => $user->id, 'category_id' => $home->id, 'type' => 'expense', 'transaction_date' => '2026-10-05'];
+        $paid = Transaction::factory()->create([...$base, 'amount' => 100, 'status' => 'confirmed']);
+        $rent = Transaction::factory()->create([...$base, 'amount' => 700, 'status' => 'pending', 'transaction_date' => '2026-10-30']);
+        Transaction::factory()->create([...$base, 'amount' => 50, 'status' => 'pending', 'category_id' => null]);
+        // Paying a card bill is not spending, forecast or not
+        Transaction::factory()->create([...$base, 'amount' => 999, 'status' => 'pending', 'economic_kind' => 'card_payment']);
+        Transaction::factory()->create([...$base, 'amount' => 2500, 'status' => 'pending', 'type' => 'income', 'category_id' => $salary->id]);
+        Transaction::factory()->create([...$base, 'amount' => 300, 'status' => 'pending', 'user_id' => User::factory()->create()->id]);
+
+        $report = $this->actingAs($user, 'sanctum')->getJson('/api/v1/finance/reports/monthly?year=2026&month=10')->assertOk()->json('data');
+        // What happened stays as it was: forecasts never enter the confirmed breakdown
+        $this->assertSame([100], collect($report['expenses_by_category'])->pluck('total')->map(fn ($v) => (int) $v)->all());
+        $forecast = collect($report['pending_expenses_by_category']);
+        $this->assertEquals(700, $forecast->firstWhere('category_id', $home->id)['total']);
+        $this->assertSame(1, $forecast->firstWhere('category_id', $home->id)['count']);
+        $this->assertEquals(50, $forecast->firstWhere('category_id', null)['total']);
+        $this->assertEquals(750, $forecast->sum('total'));
+        $this->assertEquals(750, $report['pending_expenses']);
+        $this->assertEquals(2500, collect($report['pending_income_by_category'])->firstWhere('category_id', $salary->id)['total']);
+        $this->assertSame(4, $report['pending_count']);
+
+        $url = '/api/v1/finance/reports/category-transactions?year=2026&month=10&type=expense&category_id='.$home->id;
+        $this->getJson($url)->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $paid->id);
+        $this->getJson($url.'&status=all')->assertOk()->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.0.id', $rent->id)->assertJsonPath('data.0.status', 'pending')
+            ->assertJsonPath('data.1.id', $paid->id);
+        $this->getJson($url.'&status=pending')->assertUnprocessable()->assertJsonValidationErrors(['status']);
+
+        $october = $this->getJson('/api/v1/finance/reports/yearly?year=2026')->assertOk()->json('data.months.9');
+        $this->assertSame(4, $october['pending_count']);
+        $this->assertEquals(750, $october['pending_expenses']);
+    }
+
     public function test_category_transactions_validate_filters_and_isolate_users(): void
     {
         $user = User::factory()->create();

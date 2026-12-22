@@ -50,11 +50,14 @@ class FinanceReportController extends Controller
             'category_id' => ['nullable', 'uuid'],
             'page' => ['sometimes', 'integer', 'min:1'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            // confirmed (default) or all = confirmed + forecast
+            'status' => ['sometimes', 'in:confirmed,all'],
         ]);
         $transactions = $this->reportService->getCategoryTransactions(
             $request->user(), (int) $data['year'], (int) $data['month'],
             $data['type'], $data['category_id'] ?? null,
             (int) ($data['page'] ?? 1), (int) ($data['per_page'] ?? 50),
+            $data['status'] ?? 'confirmed',
         );
         $transactions->withPath($request->url())->appends($request->query());
 
