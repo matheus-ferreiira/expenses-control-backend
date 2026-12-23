@@ -138,6 +138,7 @@ Route::prefix('v1')->group(function () {
         // Finance - Bank Accounts
         Route::prefix('finance')->group(function () {
             Route::get('balance/historical', [BankAccountController::class, 'historicalBalance']);
+            Route::get('balance/projection', [BankAccountController::class, 'balanceProjection']);
             Route::get('balance', [BankAccountController::class, 'consolidatedBalance']);
 
             Route::get('accounts/movements', [BankAccountController::class, 'movements']);

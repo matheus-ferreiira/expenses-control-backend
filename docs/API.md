@@ -520,7 +520,7 @@ centavos; os demais são reais (`decimal`). "Hoje" é sempre o dia no fuso do us
 
 | Grupo | Rotas |
 |---|---|
-| Saldo | `GET balance` · `GET balance/historical?year=&month=` |
+| Saldo | `GET balance` · `GET balance/historical?year=&month=` · `GET balance/projection?months=` |
 | Contas | `accounts` (CRUD) · `GET accounts/movements?year=&month=` · `GET accounts/{id}/balance-at?date=` · `GET\|POST accounts/{id}/balance-observations` |
 | Cartões | `GET cards` · `POST cards` · `POST accounts/{id}/cards` · `GET\|PUT\|PATCH\|DELETE cards/{id}` · `GET cards/{id}/overview` · `GET cards/{id}/statement?cycle=` · `GET cards/{id}/statement-payment` · `POST cards/{id}/pay-statement` |
 | Transações | `transactions` (CRUD) · `PATCH transactions/{id}/confirm` · `PATCH transactions/confirm-batch` |
@@ -591,6 +591,7 @@ A Visão Geral do frontend (referência de design do produto) é montada com est
 | Card do mês, categorias | `GET reports/monthly` |
 | Saldo "Nas contas" | `GET accounts` (soma das contas ativas que não são reserva) |
 | Saldo "No fim do mês" | `GET balance/historical` |
+| Próximos meses | `GET balance/projection` |
 | A confirmar | `GET transactions?status=pending&end_date=…` · `PATCH transactions/{id}/confirm` · `PATCH transactions/confirm-batch` |
 | Cartões | `GET cards/{id}/overview` |
 | Transações de uma categoria | `GET reports/category-transactions` |
@@ -641,6 +642,35 @@ Saldo no fim do mês pedido. **Query:** `?year=2026&month=10` (padrão: mês atu
 
 `projected_balance` = saldo + previstos do mês − faturas de cartão que vencem até o fim do mês.
 `unverified_accounts` lista contas somadas pelo saldo registrado, ainda sem saldo inicial conferido.
+
+---
+
+### GET /finance/balance/projection 🔒
+"Próximos meses" da Visão Geral: saldo disponível no fim deste mês e dos seguintes.
+**Query:** `?months=6` (1–12, padrão 6; o primeiro é o mês atual no fuso do usuário).
+
+```json
+{
+  "success": true,
+  "data": {
+    "has_budget": true,
+    "months": [
+      { "month": "2026-12", "balance": 1875.34, "day_to_day": 850.00, "balance_with_day_to_day": 1025.34, "budget_month": "2026-12" },
+      { "month": "2027-01", "balance": 3989.63, "day_to_day": 1620.00, "balance_with_day_to_day": 2519.63, "budget_month": "2026-12" }
+    ]
+  }
+}
+```
+
+- `balance`: só o que está lançado ou agendado. É o `projected_balance` de `balance/historical` naquele mês
+  (acumula os previstos e as faturas dos meses do meio).
+- `day_to_day`: o que o orçamento ainda deixa gastar no mês. Para cada categoria do orçamento, o limite menos o que
+  já está lançado ou agendado nela no mês (parte própria; nunca negativo), então um aluguel previsto dentro do limite
+  de Moradia não conta duas vezes. Mês sem orçamento próprio usa o último antes dele; sem nenhum, `null`.
+- `balance_with_day_to_day`: `balance` menos o `day_to_day` de todos os meses até este (`null` sem orçamento).
+  O dia a dia conta no mês do gasto, também o do cartão (que sai da conta só com a fatura): a estimativa é cautelosa.
+- `budget_month`: mês do orçamento usado (`AAAA-MM`) ou `null`.
+- `422` para `months` fora de 1–12.
 
 ---
 

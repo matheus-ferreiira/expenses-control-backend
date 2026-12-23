@@ -83,6 +83,7 @@ A tela **Visão Geral** do frontend (referência de design do produto) é montad
 |---|---|
 | Card do mês e categorias | `GET /finance/reports/monthly?year=&month=` |
 | Saldo "Nas contas" / "No fim do mês" | `GET /finance/accounts` + `GET /finance/balance/historical?year=&month=` |
+| Próximos meses | `GET /finance/balance/projection?months=` |
 | A confirmar | `GET /finance/transactions?status=pending&end_date=…` + `PATCH /finance/transactions/{id}/confirm` / `confirm-batch` |
 | Cartões | `GET /finance/cards/{id}/overview` |
 | Transações de uma categoria | `GET /finance/reports/category-transactions` |

@@ -114,6 +114,8 @@ DomainName/
 - **Visão econômica:** relatórios usam a parte própria (`economic_kind`, `economic_*_cents`): reembolso
   não é receita, despesa dividida conta só a sua parte, pagamento de fatura não é despesa.
   Previsões vêm à parte (`pending_*`, também por categoria), nunca somadas ao que aconteceu.
+- **Próximos meses** (`BalanceProjection`, `GET balance/projection`): saldo no fim de cada mês igual ao de
+  `balance/historical`; o "dia a dia" é a sobra do orçamento por categoria depois do lançado/agendado, à parte.
 - **Reserva:** conta `AccountType::Investment` é "Guardado" (caixinha): fica fora do saldo disponível e do
   previsto; `saved`/`reserved` no relatório = transferências líquidas para reservas + aportes em metas.
 - **Conferência de saldo:** `balance-observations` (tabela `account_balance_checkpoints`); a primeira conferência de uma conta sem saldo inicial

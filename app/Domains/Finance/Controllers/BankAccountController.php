@@ -10,6 +10,7 @@ use App\Domains\Finance\Resources\BankAccountResource;
 use App\Domains\Finance\Services\AccountBalanceHistory;
 use App\Domains\Finance\Services\AccountMovements;
 use App\Domains\Finance\Services\BalanceObservationService;
+use App\Domains\Finance\Services\BalanceProjection;
 use App\Domains\Finance\Services\BankAccountService;
 use App\Domains\Finance\Services\UserClock;
 use App\Http\Controllers\Controller;
@@ -88,6 +89,14 @@ class BankAccountController extends Controller
         $year = (int) $request->query('year', date('Y'));
 
         return $this->success($this->service->getHistoricalBalance($request->user(), $year, $month));
+    }
+
+    /** "Próximos meses": balance at the end of this month and the next ones, scheduled only and with the budget. */
+    public function balanceProjection(Request $request, BalanceProjection $projection): JsonResponse
+    {
+        $request->validate(['months' => ['sometimes', 'integer', 'min:1', 'max:12']]);
+
+        return $this->success($projection->forUser($request->user(), (int) $request->query('months', 6)));
     }
 
     public function balanceAt(Request $request, BankAccount $account): JsonResponse

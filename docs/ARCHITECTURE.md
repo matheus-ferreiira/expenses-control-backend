@@ -298,6 +298,7 @@ ao cartão e ao mês da fatura) sai da conta.
 | `FinanceReportService` | Relatório mensal/anual, série, totais e transações por categoria, fluxo de caixa |
 | `AccountBalanceHistory` | Saldo de uma conta em uma data e saldo previsto do fim do mês |
 | `AccountMovements` | Entradas e saídas de caixa de cada conta no mês |
+| `BalanceProjection` | "Próximos meses": saldo no fim deste mês e dos seguintes, só com o agendado e com o dia a dia do orçamento |
 | `BalanceObservationService` | "Conferir saldo" (`account_balance_checkpoints`); a primeira conferência vira a abertura |
 | `UserClock` | "Hoje" no fuso do usuário |
 | `RecoveryImporter` / `RecoveryPlan` / `RecoveryRecordGuard` | Importação auditada e reversível de extratos |
@@ -305,6 +306,9 @@ ao cartão e ao mês da fatura) sai da conta.
 Regras:
 - **Reserva (Guardado):** contas `AccountType::Investment` ficam fora do saldo disponível e do previsto.
 - **Saldo no fim do mês:** saldo atual + previstos do mês − faturas de cartão que vencem até lá.
+- **Próximos meses:** o mesmo saldo no fim de cada mês à frente e, à parte, o dia a dia: em cada mês, o que o
+  orçamento (o do mês ou o último antes dele) ainda deixa gastar em cada categoria além do que já está lançado ou
+  agendado nela, acumulado mês a mês. Nunca entra no saldo "No fim do mês".
 - **Relatórios** usam a parte própria das despesas e não contam reembolso como receita. Previsões (`pending`) vêm
   sempre à parte (`pending_*`, inclusive por categoria): o que aconteceu nunca inclui o que só está agendado.
 - **Consultas não escrevem.** Manutenção de séries e compras de cartão fica nos comandos agendados
