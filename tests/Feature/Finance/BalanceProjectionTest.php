@@ -8,6 +8,7 @@ use App\Domains\Finance\Models\TransactionCategory;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /** "Próximos meses": end-of-month balance ahead, with only what is scheduled and with the budget's day to day. */
@@ -83,6 +84,28 @@ class BalanceProjectionTest extends TestCase
             $historical = $this->getJson("/api/v1/finance/balance/historical?year={$year}&month={$month}")->json('data.projected_balance');
             $this->assertEqualsWithDelta($historical, $row['balance'], 0.001);
         }
+    }
+
+    public function test_fixed_bills_and_installments_never_use_up_a_limit(): void
+    {
+        $user = $this->user();
+        $nubank = BankAccount::factory()->create(['user_id' => $user->id, 'type' => 'checking', 'balance' => '1000.00']);
+        $transport = $this->category($user, 'Transporte');
+        // Car installments filed under Transporte: already in the balance, so the 200 for fuel stays whole
+        foreach (['2027-01-28' => 'installment_group_id', '2027-02-28' => 'installment_group_id', '2027-01-05' => 'recurrence_group_id'] as $on => $group) {
+            Transaction::factory()->create([
+                'user_id' => $user->id, 'account_id' => $nubank->id, 'type' => 'expense', 'amount' => '350.00',
+                'status' => 'pending', 'transaction_date' => $on, 'category_id' => $transport->id, $group => (string) Str::uuid(),
+            ]);
+        }
+        $this->entry($nubank, 'expense', '50.00', '2027-02-10', $transport);
+        $this->budget($user, 2027, 1, [[$transport, 200]]);
+
+        $data = $this->actingAs($user, 'sanctum')->getJson('/api/v1/finance/balance/projection?months=3')->assertOk()->json('data');
+
+        $this->assertEqualsWithDelta([1000, 300, -100], array_column($data['months'], 'balance'), 0.001);
+        // January: 200 whole beside 700 of fixed bills; February: one-off fuel of 50 inside the 200
+        $this->assertEqualsWithDelta([null, 200, 150], array_column($data['months'], 'day_to_day'), 0.001);
     }
 
     public function test_without_a_budget_in_force_only_the_scheduled_part_is_given(): void

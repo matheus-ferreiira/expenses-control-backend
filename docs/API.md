@@ -526,7 +526,7 @@ centavos; os demais são reais (`decimal`). "Hoje" é sempre o dia no fuso do us
 | Transações | `transactions` (CRUD) · `PATCH transactions/{id}/confirm` · `PATCH transactions/confirm-batch` |
 | Categorias / tags | `GET\|POST categories` · `PUT\|DELETE categories/{id}` · `GET\|POST tags` · `PUT\|DELETE tags/{id}` |
 | Relatórios | `GET reports/monthly` · `reports/yearly` · `reports/cashflow` · `reports/series` · `reports/categories` · `reports/category-transactions` · `reports/balance` |
-| Orçamentos | `GET budgets` · `GET budgets/previous` · `POST budgets` · `PUT\|DELETE budgets/{id}` |
+| Orçamentos | `GET budgets/plan?year=&month=` · `GET budgets` · `GET budgets/previous` · `POST budgets` · `PUT\|DELETE budgets/{id}` |
 | Metas | `GET goals` · `POST goals` · `PUT goals/{id}` · `POST goals/{id}/complete` · `DELETE goals/{id}` |
 | Bancos conectados | `GET bank-connections/status` · `GET bank-connections` · `POST bank-connections/connect-token` · `POST bank-connections` · `PATCH\|DELETE bank-connections/{id}` · `POST bank-connections/{id}/sync` · `GET bank-connections/accounts/{id}/transactions` · `PATCH bank-connections/accounts/{id}` · `GET\|POST bank-connections/review` · `POST bank-connections/review/{id}/undo` |
 
@@ -592,6 +592,7 @@ A Visão Geral do frontend (referência de design do produto) é montada com est
 | Saldo "Nas contas" | `GET accounts` (soma das contas ativas que não são reserva) |
 | Saldo "No fim do mês" | `GET balance/historical` |
 | Próximos meses | `GET balance/projection` |
+| Aviso de limite do dia a dia passado | `GET budgets/plan` (mês visto) |
 | A confirmar | `GET transactions?status=pending&end_date=…` · `PATCH transactions/{id}/confirm` · `PATCH transactions/confirm-batch` |
 | Cartões | `GET cards/{id}/overview` |
 | Transações de uma categoria | `GET reports/category-transactions` |
@@ -664,13 +665,71 @@ Saldo no fim do mês pedido. **Query:** `?year=2026&month=10` (padrão: mês atu
 
 - `balance`: só o que está lançado ou agendado. É o `projected_balance` de `balance/historical` naquele mês
   (acumula os previstos e as faturas dos meses do meio).
-- `day_to_day`: o que o orçamento ainda deixa gastar no mês. Para cada categoria do orçamento, o limite menos o que
-  já está lançado ou agendado nela no mês (parte própria; nunca negativo), então um aluguel previsto dentro do limite
-  de Moradia não conta duas vezes. Mês sem orçamento próprio usa o último antes dele; sem nenhum, `null`.
+- `day_to_day`: o que o orçamento ainda deixa gastar no mês. Para cada categoria do orçamento, o limite menos o dia a dia
+  já lançado nela no mês (avulsos, também os ainda a pagar; parte própria; nunca negativo). Contas fixas (séries) e
+  parcelas já estão em `balance` e nunca gastam um limite: as parcelas do carro em Transporte não comem o limite de
+  combustível (a mesma regra de `budgets/plan`). Mês sem orçamento próprio usa o último antes dele; sem nenhum, `null`.
 - `balance_with_day_to_day`: `balance` menos o `day_to_day` de todos os meses até este (`null` sem orçamento).
   O dia a dia conta no mês do gasto, também o do cartão (que sai da conta só com a fatura): a estimativa é cautelosa.
 - `budget_month`: mês do orçamento usado (`AAAA-MM`) ou `null`.
 - `422` para `months` fora de 1–12.
+
+---
+
+### GET /finance/budgets/plan 🔒
+Tela Orçamento: o mês como um plano só, **entra − contas fixas − dia a dia = sobra** (`BudgetPlan`). Vem também para
+um mês sem orçamento (`budget_id: null`, sem limites).
+**Query:** `?year=2027&month=1` (obrigatórios; `422` fora de 1–12 / 2000–2100).
+
+```json
+{
+  "success": true,
+  "data": {
+    "month": "2027-01",
+    "budget_id": "019f…",
+    "income": { "total": 5600.00, "confirmed": 0, "pending": 5600.00, "items": [
+      { "id": "…", "description": "Salário", "date": "2027-01-15", "amount": 2500.00, "status": "pending",
+        "category_id": "…", "category_name": "Salário", "category_color": "#22c55e", "category_icon": "Briefcase" }
+    ] },
+    "fixed": { "total": 2080.40, "confirmed": 0, "pending": 2080.40, "items": [
+      { "id": "…", "description": "Aluguel", "date": "2027-01-30", "amount": 700.00, "status": "pending",
+        "category_id": "…", "category_name": "Moradia", "category_color": "#8b5cf6", "category_icon": "Home",
+        "kind": "recurring", "via": "account", "source": "Caixa" }
+    ] },
+    "day_to_day": { "limits": 1540.00, "planned": 1540.00, "spent": 0, "scheduled": 0, "items": [
+      { "category_id": "…", "category_name": "Transporte", "category_color": "#3b82f6", "category_icon": "Car",
+        "amount": 200.00, "spent": 0, "scheduled": 0, "remaining": 200.00, "percentage": 0, "status": "on_track" }
+    ] },
+    "outside": { "total": 0, "confirmed": 0, "pending": 0, "uncategorized": 0, "categories": [] },
+    "spending": { "total": 3620.40, "done": 0 },
+    "leftover": 1979.60,
+    "saved": { "confirmed": 0, "pending": 0 },
+    "goals": { "total": 0, "items": [] }
+  }
+}
+```
+
+- Valores são a parte própria (`FinancialEffects::economic`), como nos relatórios: reembolso não é receita, despesa
+  dividida conta só a sua parte. Transferências ficam fora.
+- `income`: toda receita com data no mês, recebida (`confirmed`) ou a receber (`pending`). Substitui o antigo "valor base"
+  digitado.
+- `fixed`: toda despesa de série fixa (`recurrence_group_id`) ou de parcelamento (`installment_group_id`) com data no mês,
+  na conta ou no cartão (`via`, `source` = nome da conta ou do cartão, `kind` = `recurring`/`installment`). Vem do que está
+  agendado; não se cadastra no orçamento.
+- `day_to_day.items`: os limites do orçamento. `spent` (confirmado) e `scheduled` (avulso a pagar) contam só o que **não**
+  é fixo; `percentage` = (spent + scheduled) / limite; `status` `exceeded` só acima do limite (igual a ele é `on_track`,
+  D-36), `warning` a partir de 70%. `limits` = soma dos limites; `planned` = soma de cada limite ou do que a categoria já
+  usou, quando passou dele.
+- `outside`: avulsos em categorias sem limite e sem categoria (`category_id: null`, "Sem categoria"), maior primeiro.
+- `spending.total` = fixed + day_to_day.planned + outside; `spending.done` = o que já está confirmado de cada parte.
+- `leftover` = income.total − spending.total (pode ser negativo).
+- `saved`: o que já foi para caixinhas e metas no mês (o mesmo `saved` / `pending_saved` de `reports/monthly`).
+- `goals`: metas ativas com aporte mensal; saem da sobra e não entram em `spending`.
+- Compra no cartão conta no mês da compra; pagamento de fatura nunca entra.
+
+`GET budgets`, `GET budgets/previous`, `POST budgets` e `PUT budgets/{id}` devolvem só o registro: `id`, `month`,
+`year`, `is_template`, `items[]` (`id`, `category_id`, `category_name`, `category_color`, `category_icon`, `amount`).
+`base_amount` é opcional (padrão 0) e não aparece mais; limites acima do que entra são aceitos (a sobra fica negativa).
 
 ---
 

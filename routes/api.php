@@ -193,6 +193,7 @@ Route::prefix('v1')->group(function () {
             // Budgets
             Route::prefix('budgets')->group(function () {
                 Route::get('previous', [BudgetController::class, 'previous']);
+                Route::get('plan', [BudgetController::class, 'plan']);
                 Route::get('/', [BudgetController::class, 'index']);
                 Route::post('/', [BudgetController::class, 'store']);
                 Route::put('{budget}', [BudgetController::class, 'update']);

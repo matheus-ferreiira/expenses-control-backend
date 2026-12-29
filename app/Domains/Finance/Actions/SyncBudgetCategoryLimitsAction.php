@@ -9,8 +9,9 @@ final class SyncBudgetCategoryLimitsAction
 {
     /**
      * Keep transaction_categories.monthly_limit in sync with the CURRENT month's
-     * budget items, so the category panel (FinancePage) and the budget screen
-     * always agree. The budget is the single source of truth:
+     * budget items (shown on the Categorias screen). The Visão Geral and the Orçamento
+     * screen read the limits from the month's plan (BudgetPlan) instead, so a budget
+     * created ahead of its month is already in force there. The budget is the single source of truth:
      * - category present in the budget  → monthly_limit = item amount
      * - category absent from the budget → monthly_limit = null
      *

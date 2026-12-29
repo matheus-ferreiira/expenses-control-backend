@@ -13,9 +13,10 @@ use Carbon\Carbon;
  *
  * - balance: only what is recorded or scheduled, the same number the Saldo card shows for that month
  *   (BankAccountService::getHistoricalBalance: balance + forecasts − card statements due by then).
- * - day_to_day: what the month's budget still leaves to spend after what is already recorded or scheduled in each
- *   category (a 700 rent forecast inside a 700 housing limit adds nothing). A month without its own budget uses the
- *   latest one before it. No budget at all: null, and the screen shows the scheduled part only.
+ * - day_to_day: what the month's budget still leaves to spend: each limit minus the day to day already recorded in
+ *   its category (one-offs, also still to pay). Fixed bills and installments are already in the balance and never use
+ *   up a limit, the same rule as the Orçamento plan (BudgetPlan). A month without its own budget uses the latest one
+ *   before it. No budget at all: null, and the screen shows the scheduled part only.
  * - balance_with_day_to_day: balance minus every month's day_to_day up to that one.
  *
  * The day-to-day estimate is taken in the month it is spent, also for what goes on the card (whose bill really
@@ -42,11 +43,14 @@ final class BalanceProjection
             ->orderByDesc('year')->orderByDesc('month')
             ->get();
 
-        // What each category already has in each month: spent so far and still scheduled (own share only).
+        // What each category's day to day already used in each month: spent so far and one-offs still to pay (own
+        // share only). Fixed bills and installments are in the balance already and never use up a limit (BudgetPlan).
         $covered = [];
         Transaction::forUser($user->id)
             ->where('type', TransactionType::Expense->value)
             ->whereNotNull('category_id')
+            ->whereNull('recurrence_group_id')
+            ->whereNull('installment_group_id')
             ->whereBetween('transaction_date', [$first->toDateString(), $last->toDateString()])
             ->get()
             ->each(function (Transaction $t) use (&$covered) {

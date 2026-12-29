@@ -173,13 +173,15 @@ class DailyUseDefectsTest extends TestCase
         Transaction::factory()->create([...$base, 'amount' => '100.00'])->forceFill(['reconciliation_status' => 'conflict'])->save();
         Transaction::factory()->create([...$base, 'amount' => '30.00']);
 
-        $budget = $this->actingAs($user, 'sanctum')->postJson('/api/v1/finance/budgets', [
-            'month' => today()->month, 'year' => today()->year, 'base_amount' => 5000, 'items' => [['category_id' => $category->id, 'amount' => 300]],
+        $this->actingAs($user, 'sanctum')->postJson('/api/v1/finance/budgets', [
+            'month' => today()->month, 'year' => today()->year, 'items' => [['category_id' => $category->id, 'amount' => 300]],
         ])->assertCreated();
-        $report = $this->actingAs($user, 'sanctum')->getJson('/api/v1/finance/reports/monthly?year='.today()->year.'&month='.today()->month)->assertOk();
+        $month = 'year='.today()->year.'&month='.today()->month;
+        $plan = $this->actingAs($user, 'sanctum')->getJson("/api/v1/finance/budgets/plan?{$month}")->assertOk();
+        $report = $this->actingAs($user, 'sanctum')->getJson("/api/v1/finance/reports/monthly?{$month}")->assertOk();
 
-        $this->assertEquals(50.75, $budget->json('data.items.0.spent'));
-        $this->assertEquals($report->json('data.expenses'), $budget->json('data.items.0.spent'));
+        $this->assertEquals(50.75, $plan->json('data.day_to_day.items.0.spent'));
+        $this->assertEquals($report->json('data.expenses'), $plan->json('data.day_to_day.items.0.spent'));
     }
 
     // ── D-06 / D-04 / D-05: recurrences never rewrite or delete history ──────

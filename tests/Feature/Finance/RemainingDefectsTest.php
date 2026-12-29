@@ -258,9 +258,10 @@ class RemainingDefectsTest extends TestCase
         $budget = $this->actingAs($user, 'sanctum')->postJson('/api/v1/finance/budgets', [
             'month' => 10, 'year' => 2026, 'base_amount' => 5000, 'items' => [['category_id' => $home->id, 'amount' => 700]],
         ])->assertCreated()->json('data');
+        $plan = $this->actingAs($user, 'sanctum')->getJson('/api/v1/finance/budgets/plan?month=10&year=2026')->assertOk()->json('data');
 
-        $this->assertSame('on_track', $budget['items'][0]['status']);
-        $this->assertEquals([40, 15], [$budget['summary']['unbudgeted_spent'], $budget['summary']['uncategorized_spent']]);
+        $this->assertSame('on_track', $plan['day_to_day']['items'][0]['status']);
+        $this->assertEquals([55, 15], [$plan['outside']['total'], $plan['outside']['uncategorized']]);
         $this->assertEquals(700, $home->fresh()->monthly_limit);
 
         $this->actingAs($user, 'sanctum')->deleteJson("/api/v1/finance/budgets/{$budget['id']}")->assertNoContent();
